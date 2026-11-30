@@ -13,6 +13,7 @@ import type { AspectRatio, AudioTimelineClip, Shot, TextOverlay, TimelineClip, T
 import { buildTimelineFromShots, clipAudioSelection, timelineClipAssetId } from '@/utils/timeline'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 import { ASPECT_PRESETS, aspectToSize } from '@/utils/aspect'
+import { finalExportSize } from '@/utils/exportSize'
 import { generateFinalCut } from '@/services/canvas/exportFinal'
 import { pickLocalFiles } from '@/utils/pickLocalFiles'
 
@@ -50,9 +51,9 @@ const previewRatio = computed(() => {
   return size.width / size.height
 })
 const exportAspect = ref<AspectRatio | ''>('')
-const exportScale = ref(1)
+const exportScale = ref(1.5)
 const replaceExport = ref(false)
-const exportSize = computed(() => aspectToSize(exportAspect.value || previewAspect.value))
+const exportSize = (scale: number) => finalExportSize(exportAspect.value || previewAspect.value, scale)
 
 const sourcePlayer = ref<HTMLVideoElement | null>(null)
 const sourcePreviewMuted = ref(false)
@@ -913,7 +914,7 @@ function goBack() {
         </label>
         <label>{{ $t('common.resolutionLabel') }}
           <select v-model.number="exportScale" :disabled="merging">
-            <option v-for="scale in [0.75, 1, 1.5, 2]" :key="scale" :value="scale">{{ Math.round(exportSize.width * scale / 2) * 2 }} × {{ Math.round(exportSize.height * scale / 2) * 2 }}</option>
+            <option v-for="scale in [0.75, 1, 1.5, 2]" :key="scale" :value="scale">{{ exportSize(scale).width }} × {{ exportSize(scale).height }}</option>
           </select>
         </label>
         <label v-if="project.current?.finalVideoAssetId"><input v-model="replaceExport" type="checkbox" :disabled="merging" /> {{ $t('productionChanges.replaceExport') }}</label>

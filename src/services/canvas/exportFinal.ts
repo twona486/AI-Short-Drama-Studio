@@ -3,11 +3,11 @@
  */
 
 import { t as translate } from '@/i18n'
-import { exportVideo, probeMedia, trimTimelineBySpeech } from '@/services/ffmpeg'
+import { exportVideo, trimTimelineBySpeech } from '@/services/ffmpeg'
 import { useAssetsStore, useProjectStore } from '@/stores'
 import { canBuildExport, resolveExportCaptionCues, clipAudioSelection, ensureTimelineFromShots, timelineClipAssetId } from '@/utils/timeline'
 import type { AspectRatio } from '@/types'
-import { aspectToSize } from '@/utils/aspect'
+import { finalExportSize } from '@/utils/exportSize'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
 export async function generateFinalCut(
@@ -104,20 +104,7 @@ export async function generateFinalCut(
     if (blob) voiceoverAudioMap.set(clip.id, blob)
   }
 
-  const size = options ? aspectToSize(options.aspect) : p.settings
-  let width = Math.round(size.width * (options?.scale ?? 1) / 2) * 2
-  let height = Math.round(size.height * (options?.scale ?? 1) / 2) * 2
-  if (isSpeech && !options) {
-    for (const media of mediaMap.values()) {
-      if (media.kind !== 'video') continue
-      const info = await probeMedia(media.blob).catch(() => ({ width: 0, height: 0 }))
-      if ((info.width || 0) >= 16 && (info.height || 0) >= 16) {
-        width = info.width % 2 === 0 ? info.width : info.width - 1
-        height = info.height % 2 === 0 ? info.height : info.height - 1
-        break
-      }
-    }
-  }
+  const { width, height } = finalExportSize(options?.aspect ?? p.settings.aspectRatio, options?.scale)
   const exportTimeline = isSpeech
     ? working.map((clip) => ({ ...clip, transitionIn: 'none' as const, transitionDuration: 0 }))
     : working
