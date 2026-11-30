@@ -29,8 +29,11 @@ const settings = {
 const damaged = JSON.stringify({ ...settings, music: { ...settings.music, models: { invalid: true } } })
 const windows = process.platform === 'win32'
 const command = packagedExecutable ? path.resolve(packagedExecutable) : process.execPath
+// macOS에서 임시 프로필의 가짜 키로 검사하며 사용자의 키체인 권한 요청을 피한다.
+const packagedArgs = [`--user-data-dir=${profile}`, '--remote-debugging-port=0']
+if (process.platform === 'darwin') packagedArgs.push('--use-mock-keychain')
 const args = packagedExecutable
-  ? [`--user-data-dir=${profile}`, '--remote-debugging-port=0']
+  ? packagedArgs
   : [process.env.npm_execpath, 'run', 'dev', '--', '--host', '127.0.0.1', '--port', '0']
 
 let child

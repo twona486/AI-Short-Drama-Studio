@@ -6,15 +6,17 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
 const vite = await createServer({
-  configFile: false, envFile: false,
+  configFile: false, envDir: false,
   resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
-  server: { middlewareMode: true, hmr: false }
+  server: { middlewareMode: true, ws: false }
 })
 after(() => vite.close())
 
 const { videoDurationCapability: caps, shotDurationWarning, nearestVideoDuration } =
   await vite.ssrLoadModule('/src/services/ai/capabilities/video.ts')
 const { normalizeStoryboard } = await vite.ssrLoadModule('/src/services/ai/storyboard.ts')
+
+const { ltxShotPrompt, ltxShotSpeechTooFast } = await vite.ssrLoadModule('/src/services/ai/ltxShotPrompt.ts')
 
 test('모델과 해상도에 따라 허용 길이와 상한을 선택합니다', () => {
   assert.equal(caps().max, 15)
@@ -95,7 +97,6 @@ test('미지원 연결의 샷은 TTS로 전환하고 노드별 지원 연결과 
   assert.equal(project.current.shots[0].audioMode, 'tts')
 })
 
-const { ltxShotPrompt, ltxShotSpeechTooFast } = await vite.ssrLoadModule('/src/services/ai/ltxShotPrompt.ts')
 test('LTX 프롬프트는 원어 대사를 인용하고 TTS에는 대사를 넣지 않습니다', () => {
   const shot = {
     audioMode: 'h3-dialogue',
