@@ -32,13 +32,33 @@ export function ltxShotSpeechTooFast(shot: Shot | undefined, seconds: number) {
   return syllables > seconds * 5
 }
 
+const BEAT = /(?:\bBeat\s+\d+\s*\()?\b(\d+(?:\.\d+)?)\s*s?\s*[-–—~]\s*(\d+(?:\.\d+)?)s\)?\s*:/gi
+
+function shotAction(prompt: string | undefined, duration: number, spoken: string[]) {
+  const source = prompt || ""
+  const segment = source.match(/Show only segment (\d+) of (\d+)/i)
+  const clean = source.split(/(?:^|\n)\s*(?:Cast|Transition|등장|장면 전환|出场|转场)\s*[:：]|Show only segment|Match stable appearance to each reference/i)[0]
+  const beats = [...clean.matchAll(BEAT)]
+  if (!beats.length) return segment ? "" : oneLine(withoutSpeech(clean, spoken))
+  const end = Number(beats.at(-1)?.[2])
+  const start = segment ? end * (Number(segment[1]) - 1) / Number(segment[2]) : 0
+  const stop = segment ? end * Number(segment[1]) / Number(segment[2]) : duration
+  const index = beats.findIndex(beat => Number(beat[1]) < stop && Number(beat[2]) > start)
+  if (index < 0) return ""
+  const beat = beats[index]
+  return oneLine(withoutSpeech(clean.slice(beat.index! + beat[0].length, beats[index + 1]?.index), spoken))
+}
+
 export function ltxShotPrompt(shot: Shot, speakerVoice?: string) {
   const mode = effectiveShotAudioMode(shot)
   const lines = spokenLines(shot.voiceover || '')
   const spoken = lines.map(({ words }) => words)
-  const motion = oneLine(withoutSpeech(shot.compiledVideoPrompt, spoken)) ||
-    oneLine(withoutSpeech(shot.videoPrompt, spoken)) || oneLine(withoutSpeech(shot.visualPrompt, spoken)) ||
-    'Animate the starting frame with natural motion and preserve the framing, lighting, and character appearance.'
+  const action = shotAction(shot.videoPrompt, shot.duration, spoken) ||
+    shotAction(shot.compiledVideoPrompt, shot.duration, spoken) || "Hold the opening pose with subtle natural motion."
+  const camera = !shot.cameraMovement || shot.cameraMovement === "static"
+    ? "Locked-off camera. Maintain the opening framing throughout, with no push-in or zoom."
+    : `Use one continuous camera move (${shot.cameraMovement}) within this shot.`
+  const motion = `${camera} In ${shot.duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting, background and prop ownership as in the opening frame. Keep each person and prop unique.`
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
