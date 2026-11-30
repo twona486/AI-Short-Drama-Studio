@@ -234,6 +234,26 @@ export function collectShotKeyframeRefIds(shot: Shot, project: Project): ShotRef
   return packShotRefs(shot, project, { includeBoard: false, includeProps: true, max: 8 })
 }
 
+export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBundle {
+  const scene = sceneAssetForShot(shot, project)
+  const base = collectShotKeyframeRefIds(shot, project)
+  const cast = new Set(boundSubjectIds(shot, project.subjects ?? []))
+  const speaker = matchSubject((shot.voiceover || "").match(/^([^：:\n]{1,12})[：:]/)?.[1] ?? "", project.subjects ?? [])
+  if (speaker) cast.add(speaker.id)
+  const omitted = new Set(shot.omittedRefAssetIds ?? [])
+  const entries = new Map<ID, string>()
+  if (scene?.plateAssetId) entries.set(scene.plateAssetId, `scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
+  for (const person of project.subjects ?? []) {
+    const id = person.designSheetAssetId
+    if (cast.has(person.id) && id && !omitted.has(id) && !entries.has(id)) entries.set(id, `identity reference for "${person.name}"`)
+  }
+  const characterCount = entries.size - Number(Boolean(scene?.plateAssetId))
+  base.ids.forEach((id, index) => {
+    if (!entries.has(id)) entries.set(id, base.labels[index])
+  })
+  return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(scene?.plateAssetId) }
+}
+
 function packShotRefs(
   shot: Shot,
   project: Project,

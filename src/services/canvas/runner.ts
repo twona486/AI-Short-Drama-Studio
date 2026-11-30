@@ -1,3 +1,4 @@
+import { imageReferenceLimit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
 import { videoDurationCapability, nearestVideoDuration } from '@/services/ai/capabilities/video'
@@ -60,7 +61,7 @@ import { pickDocImageResolution } from '@/services/ai/modelOptions'
 import { elevenLabsModel } from '@/services/ai/elevenLabsTts'
 import { elevenLabsShotSpeech } from '@/services/ai/shotSpeech'
 import { importedDirectorPrefix } from '@/services/settings/directorSkill'
-import { collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
+import { collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
@@ -713,23 +714,38 @@ function refreshShot(shotId: string): Shot {
   return shot
 }
 
+async function ensureOpeningScene(shot: Shot, p: Project, onProgress?: (msg: string) => void, signal?: AbortSignal) {
+  if (p.pipelineMode === "remake") return p
+  const project = useProjectStore()
+  const scene = sceneAssetForShot(shot, p)
+  if (scene && !(await tryLoadRefImageBlob(scene.plateAssetId))) {
+    await generateScenePlate(scene, onProgress, signal)
+  }
+  ensureNotCancelled(signal)
+  if (project.current?.id !== p.id) throw new DOMException(translate("ltx.projectChanged"), "AbortError")
+  return project.current
+}
+
 /** 캐릭터와 장면의 참조 이미지를 시작·끝 프레임에 사용한다. 개요판 모드에서는 개요판도 제공한다. */
 async function collectFrameRefBlobs(
   shot: Shot,
   project: Project,
   onProgress?: (msg: string) => void,
   videoNode?: CanvasNode,
-  speakerFrame = false
+  speakerFrame = false,
+  opening = false
 ): Promise<{ refs: ID[]; blobs: Blob[]; labels: string[] }> {
   const assets = useAssetsStore()
   const library = useLibraryStore()
   // 프레임을 만들 때는 캐릭터 4면 설정 이미지, 소품, 장면 기준 이미지를 모두 참고한다.
   // 4분할 키프레임은 격자가 프레임에 들어갈 수 있어 사용하지 않는다.
-  const bundle = videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
+  const anchored = opening && project.pipelineMode !== "remake"
+  const limit = anchored ? imageReferenceLimit(imageModelForProject(project.pipelineMode)) : 8
+  const bundle = anchored ? collectOpeningFrameRefs(shot, project) : videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
   if (videoNode && !speakerFrame) {
     const omitted = new Set([shot.imageAssetId, shot.boardAssetId, ...(shot.omittedRefAssetIds ?? [])])
     for (const id of resolvedCanvasReferenceAssetIds(project, videoNode)) {
-      if (bundle.ids.length >= 8) break
+      if (bundle.ids.length >= limit) break
       if (omitted.has(id) || bundle.ids.includes(id)) continue
       bundle.ids.push(id)
       bundle.labels.push('additional visual reference connected to this shot')
@@ -738,7 +754,7 @@ async function collectFrameRefBlobs(
   const refs: ID[] = []
   const blobs: Blob[] = []
   const labels: string[] = []
-  for (let i = 0; i < bundle.ids.length; i++) {
+  for (let i = 0; i < bundle.ids.length && (!anchored || refs.length < limit); i++) {
     const blob = (await assets.getBlob(bundle.ids[i])) || (await library.getBlob(bundle.ids[i]))
     if (!blob) continue
     refs.push(bundle.ids[i])
@@ -867,16 +883,16 @@ export async function generateShotFramePair(
   const pos = ordered.findIndex((item) => item.id === shot.id)
   const prevShot = pos > 0 ? ordered[pos - 1] : undefined
   const prevTailId = pos > 0 ? prevShot?.lastFrameAssetId : undefined
-  const startBlobs = [...blobs]
-  const startLabels = [...labels]
-  if (prevTailId) {
+  const openingProject = await ensureOpeningScene(shot, project.current, onProgress, signal)
+  const { refs: openingRefs, blobs: startBlobs, labels: startLabels } = await collectFrameRefBlobs(shot, openingProject, onProgress, undefined, false, true)
+  if (prevTailId && openingProject.pipelineMode === "remake") {
     const tail = await tryLoadRefImageBlob(prevTailId)
     if (tail) {
       startBlobs.push(tail)
       startLabels.push('the last frame of the previous shot; continue from this exact framing and lighting')
     }
   }
-  const startAsset = await renderShotFrame(shot, 'start', startBlobs, startLabels, onProgress, signal)
+  const startAsset = await renderShotFrame(shot, 'start', startBlobs, startLabels, onProgress, signal, { referenceIds: openingRefs, aspectRatio: shotNodeAspect(openingProject, shot.id, "shotImage") })
   project.updateShot(shot.id, { firstFrameAssetId: startAsset.id })
   shot = refreshShot(shot.id)
   await project.save()
@@ -918,7 +934,9 @@ export async function regenerateShotFrame(
     })
   }
   shot = refreshShot(shot.id)
-  const { blobs, labels } = await collectFrameRefBlobs(shot, project.current, onProgress)
+  const opening = which === "start"
+  const p = opening ? await ensureOpeningScene(shot, project.current, onProgress, signal) : project.current
+  const { refs, blobs, labels } = await collectFrameRefBlobs(shot, p, onProgress, undefined, false, opening)
   if (which === 'end') {
     const firstId = shot.firstFrameAssetId
     const first = firstId ? await tryLoadRefImageBlob(firstId) : undefined
@@ -926,7 +944,7 @@ export async function regenerateShotFrame(
       blobs.push(first)
       labels.push('the first frame of this same shot; keep identical camera, lens, outfit and lighting')
     }
-  } else {
+  } else if (p.pipelineMode === "remake") {
     const ordered = [...project.current.shots].sort((a, b) => a.index - b.index)
     const pos = ordered.findIndex((item) => item.id === shot.id)
     const prevTailId = pos > 0 ? ordered[pos - 1]?.lastFrameAssetId : undefined
@@ -936,7 +954,7 @@ export async function regenerateShotFrame(
       labels.push('the last frame of the previous shot; continue from this exact framing and lighting')
     }
   }
-  const asset = await renderShotFrame(shot, which, blobs, labels, onProgress, signal)
+  const asset = await renderShotFrame(shot, which, blobs, labels, onProgress, signal, opening && p.pipelineMode !== "remake" ? { referenceIds: refs, aspectRatio: shotNodeAspect(p, shot.id, "shotImage") } : undefined)
   if (nodeId && sentPrompt && project.current?.id === projectId) {
     project.patchCanvasNode(nodeId, { sentMediaPrompts: [sentPrompt] })
   }
@@ -1388,10 +1406,10 @@ async function prepareLtxShotStart(
   const project = useProjectStore()
   const referenceProject = speakerFrame
     ? { ...p, subjects: speakerFrame.subject ? [speakerFrame.subject] : [] }
-    : p
+    : await ensureOpeningScene(shot, p, onProgress, signal)
   const { refs, blobs, labels } = speakerFrame
     ? await collectFrameRefBlobs(shot, referenceProject, onProgress, videoNode, true)
-    : await collectFrameRefBlobs(shot, p, onProgress, videoNode)
+    : await collectFrameRefBlobs(shot, referenceProject, onProgress, videoNode, false, true)
   ensureNotCancelled(signal)
   if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
   const frame = await renderShotFrame(shot, 'start', blobs, labels, onProgress, signal, speakerFrame ? { referenceIds: refs, aspectRatio, prompt: speakerFrame.prompt } : { referenceIds: refs, aspectRatio })

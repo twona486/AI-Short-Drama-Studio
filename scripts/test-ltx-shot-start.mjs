@@ -16,7 +16,7 @@ const { code } = await transform(
     const { useProjectStore, useAssetsStore, refreshShot, canvasVideoNodeForShot, videoProfileById,
       canvasVideoModelForShot, isLtxTask, isLtxProfile, shotNodeAspect, tryLoadRefImageBlob,
       ltxGenerationAspect, getAIMode, getVideoConfig, isLtxDesktop, isDesktop, desktop, ltxDesktopError,
-      getImageConfig, resolveImageAdapter, collectFrameRefBlobs, renderShotFrame, ensureNotCancelled,
+      getImageConfig, resolveImageAdapter, collectFrameRefBlobs, ensureOpeningScene, renderShotFrame, ensureNotCancelled,
       translate, aspectToSize, canvasVideoResolutionForShot, shotVideoAudio, generateVideo,
       setActiveProjectDir, nearestVideoDuration, videoDurationCapability, ltxShotSpeechTooFast,
       ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
@@ -74,6 +74,7 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
       baseUrl: imageProvider === DRAW_THINGS_PROVIDER ? 'http://127.0.0.1:7860' : 'https://example.com'
     }),
     resolveImageAdapter: () => 'openai-images',
+    ensureOpeningScene: async (_shot, project) => project,
     async collectFrameRefBlobs(_shot, referenceProject, _progress, videoNode, speakerFrame) {
       assert.equal(videoNode, node)
       if (lipSync) {
