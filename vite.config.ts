@@ -41,10 +41,10 @@ export default defineConfig(({ command }) => ({
         },
         vite: {
           build: {
-            rollupOptions: {
+            rolldownOptions: {
               // Node loads optional provider modules when their features are requested.
               external: ['node:sqlite', '@grpc/grpc-js', 'flatbuffers', 'protobufjs', 'ws'],
-              output: { inlineDynamicImports: false }
+              output: { codeSplitting: true }
             }
           }
         }
@@ -53,11 +53,11 @@ export default defineConfig(({ command }) => ({
         input: path.join(__dirname, 'electron/preload.ts'),
         vite: {
           build: {
-            rollupOptions: {
+            rolldownOptions: {
               output: {
                 format: 'cjs',
                 entryFileNames: 'preload.cjs',
-                inlineDynamicImports: true
+                codeSplitting: false
               }
             }
           }

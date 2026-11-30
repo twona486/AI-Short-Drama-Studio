@@ -5,14 +5,18 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
 const vite = await createServer({
-  configFile: false, envFile: false,
+  configFile: false, envDir: false,
   resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
-  server: { middlewareMode: true, hmr: false }
+  server: { middlewareMode: true, ws: false }
 })
 after(() => vite.close())
 
 const { dialogueLedger, validateLedgerCoverage, dialogueVerbatimIssues } =
   await vite.ssrLoadModule('/src/utils/dialogueVerbatim.ts')
+
+const { splitShotByCoverage, varyCoverageFraming } = await vite.ssrLoadModule('/src/services/ai/storyboardDuration.ts')
+const { videoDurationCapability } = await vite.ssrLoadModule('/src/services/ai/capabilities/video.ts')
+const { cutProfile } = videoDurationCapability({ profile: { provider: 'ltx-desktop' }, resolution: '540p' })
 
 const redBridge = JSON.parse(readFileSync(new URL('./fixtures/red-bridge-dialogue.json', import.meta.url), 'utf8'))
 
@@ -26,9 +30,6 @@ test('붉은 다리 대사 19줄에 번호를 매기고 기존 추출에서 누�
   assert.match(dialogueVerbatimIssues(redBridge.script, redBridge.shots, names)[0], /^Critical:.*D5.*D6.*D7/)
 })
 
-const { splitShotByCoverage, varyCoverageFraming } = await vite.ssrLoadModule('/src/services/ai/storyboardDuration.ts')
-const { videoDurationCapability } = await vite.ssrLoadModule('/src/services/ai/capabilities/video.ts')
-const { cutProfile } = videoDurationCapability({ profile: { provider: 'ltx-desktop' }, resolution: '540p' })
 
 test('약속과 오이의 기존 분할 샷을 재구성해 화자 차례와 구도별로 나눕니다', () => {
   const original = JSON.parse(readFileSync(new URL('./fixtures/red-bridge-overlong-shot.json', import.meta.url), 'utf8'))

@@ -10,9 +10,9 @@ import WebSocket, { WebSocketServer } from 'ws'
 
 const vite = await createServer({
   configFile: false,
-  envFile: false,
+  envDir: false,
   resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
-  server: { middlewareMode: true, hmr: false }
+  server: { middlewareMode: true, ws: false }
 })
 after(() => vite.close())
 

@@ -7,9 +7,9 @@ import { createServer } from 'vite'
 
 const server = await createServer({
   configFile: false,
-  envFile: false,
+  envDir: false,
   resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
-  server: { middlewareMode: true, hmr: false }
+  server: { middlewareMode: true, ws: false }
 })
 after(() => server.close())
 
