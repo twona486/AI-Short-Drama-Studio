@@ -23,7 +23,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: node node_modules/electron/install.js
+      - run: node -e "const fs = require('node:fs'); const dir = 'node_modules/electron/'; fs.accessSync(dir + 'dist/' + fs.readFileSync(dir + 'path.txt', 'utf8'))"
       - run: npm test
       - run: npm run build
       - run: npm run test:electron-start
