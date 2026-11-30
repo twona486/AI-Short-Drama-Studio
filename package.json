@@ -21,6 +21,7 @@
     "image-to-video"
   ],
   "scripts": {
+    "postinstall": "node scripts/install-electron.mjs",
     "test": "node --test \"scripts/test-*.mjs\"",
     "dev": "vite",
     "test:electron-start": "node scripts/smoke-electron-start.mjs",
@@ -40,6 +41,13 @@
     "test:enter": "node scripts/test-enter-shortcut.mjs",
     "test:default-names": "node --test scripts/test-default-names.mjs",
     "diagnose:storyboard": "node scripts/diagnose-storyboard-llm.mjs"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron-winstaller": false,
+    "fsevents": false,
+    "protobufjs": false,
+    "vue-demi": false
   },
   "build": {
     "appId": "com.aicuts.desktop",

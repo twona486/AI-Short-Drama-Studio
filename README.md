@@ -131,7 +131,7 @@
 
 ### 환경 요구사항
 
-- Node.js 20 이상
+- Node.js 22.12 이상
 - npm 10 이상
 - Windows 10/11 또는 macOS(Electron 데스크톱 버전)
 
@@ -142,6 +142,8 @@ git clone https://github.com/twona486/AI-Short-Drama-Studio.git
 cd AI-Short-Drama-Studio
 npm install
 ```
+
+`npm install`은 현재 운영체제와 CPU에 맞는 Electron 실행 파일도 내려받아요.
 
 로컬 FFmpeg 코어 다운로드:
 
