@@ -1,4 +1,5 @@
 export default {
+  videoQuality: { draft: '초안 · 720p', final: '최종 · 1080p' },
   productionChanges: {
     selectCharacterReference: '캐릭터 기준 이미지 선택',
     ltxSingleFrame: 'LTX는 한 장의 시작 프레임을 사용해요.',

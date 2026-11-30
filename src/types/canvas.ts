@@ -93,7 +93,7 @@ export function normalizeVideoResolution(value: unknown, model: VideoGenModel): 
   if (raw === '1080p' || raw === '1080') return '1080p'
   if (raw === '768p' || raw === '768') return '768p'
   if (model === 'wan-prime') return '720p'
-  if (model === 'h3-v5') return '1080p'
+  if (model === 'h3-v5') return '768p'
   return '768p'
 }
 

@@ -1,6 +1,7 @@
 import ko from './ko'
 
 export default {
+  videoQuality: { draft: '草稿 · 720p', final: '最终 · 1080p' },
   productionChanges: {
     selectCharacterReference: '选择角色参考图',
     ltxSingleFrame: 'LTX 使用一张起始帧。',
