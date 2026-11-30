@@ -11,7 +11,7 @@ import { t as translate } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 import { useProjectStore, useAssetsStore, useToastStore, useSettingsStore } from '@/stores'
 import { llmChoiceKey, llmModelGroups, parseLlmChoiceKey } from '@/stores/settings'
-import { runCanvasNode, runScriptNode, rewriteShotPerformance, optimizeShotVideoPrompt, optimizeFreeformVideoPrompt, isFl2vaChainActive, regenerateShotFrame } from '@/services/canvas/runner'
+import { runCanvasNode, runScriptNode, rewriteShotPerformance, optimizeShotVideoPrompt, optimizeFreeformVideoPrompt, isFl2vaChainActive, regenerateShotFrame, generateSceneMaster, sceneMasterAvailable } from '@/services/canvas/runner'
 import { isNodeRunning } from '@/services/canvas/jobs'
 import { effectiveShotAudioMode, needsExternalTts, shotLipSyncDuration } from '@/utils/shot'
 import { applyShotVideoModel, applyShotVideoProfile } from '@/services/canvas/videoModel'
@@ -145,6 +145,31 @@ function removeInspectorRef(id: ID) {
   if (!props.node) return
   project.removeCanvasNodeRef(props.node.id, id)
   toast.success(translate('common.referenceRemoved'))
+}
+
+const masterPreview = ref("")
+const generatingMaster = ref(false)
+const canGenerateMaster = computed(() => !!project.current && sceneMasterAvailable(project.current))
+watch(() => scene.value?.masterFrameAssetId, async (id, _previous, onCleanup) => {
+  masterPreview.value = ""
+  if (!id) return
+  let active = true
+  onCleanup(() => { active = false })
+  const url = await assets.getUrl(id)
+  if (active) masterPreview.value = url || ""
+}, { immediate: true })
+
+async function redrawSceneMaster() {
+  if (!scene.value || generatingMaster.value) return
+  generatingMaster.value = true
+  try {
+    await generateSceneMaster(scene.value)
+    toast.success(translate("nodeInspector.sceneMasterSaved"))
+  } catch (e: any) {
+    if (shouldToastAiError(e)) toast.error(friendlyAiError(e) || translate("common.generateFailed"))
+  } finally {
+    generatingMaster.value = false
+  }
 }
 
 const currentAssetId = computed(() => {
@@ -961,6 +986,17 @@ async function optimizeVideoPrompt() {
       </template>
 
       <template v-else-if="node.type === 'scene' && scene">
+        <template v-if="canGenerateMaster || masterPreview">
+          <label>{{ $t("nodeInspector.sceneMaster") }}</label>
+          <button v-if="masterPreview" class="prev" type="button" @click="openLightbox(masterPreview, 'image', $t('nodeInspector.sceneMaster'))">
+            <div class="prev-frame"><img :src="masterPreview" :alt="$t('nodeInspector.sceneMaster')" /></div>
+            <span>{{ $t("common.fullImage") }}</span>
+          </button>
+          <p class="hint">{{ $t("nodeInspector.sceneMasterHint") }}</p>
+          <button v-if="canGenerateMaster" class="link" type="button" :disabled="generatingMaster || running || gateBlocked" @click="redrawSceneMaster">
+            {{ $t(generatingMaster ? "nodeInspector.sceneMasterGenerating" : masterPreview ? "nodeInspector.sceneMasterRedraw" : "nodeInspector.sceneMasterDraw") }}
+          </button>
+        </template>
         <label>{{ $t('nodeInspector.actualImagePrompt') }}</label>
         <div class="lab-row">
           <p class="hint">{{ $t('nodeInspector.sendAsIs') }}</p>

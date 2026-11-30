@@ -83,6 +83,15 @@ export function imageReferenceLimit(modelOverride?: string): number {
   return isSeedreamModel(cfg.model) ? 10 : 4
 }
 
+export function supportsSceneMasterEdit(modelOverride?: string): boolean {
+  const cfg = imageConfig(modelOverride)
+  const adapter = resolveImageAdapter(cfg)
+  if (cfg.provider === DRAW_THINGS_PROVIDER) return imageReferenceLimit(modelOverride) > 0
+  if (adapter !== "openai-images") return false
+  if (isOfficialOpenAi(cfg.baseUrl) && isOpenAiImageModel(cfg.model)) return true
+  return !isRelayImageEndpoint(cfg.baseUrl, cfg.provider) && isSeedreamModel(cfg.model)
+}
+
 async function realCustomOrComfy(input: ImageGenInput): Promise<ImageGenOutput> {
   const cfg = imageConfig(input.model)
   const adapterType = resolveImageAdapter(cfg)

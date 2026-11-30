@@ -49,16 +49,16 @@ function shotAction(prompt: string | undefined, duration: number, spoken: string
   return oneLine(withoutSpeech(clean.slice(beat.index! + beat[0].length, beats[index + 1]?.index), spoken))
 }
 
-export function ltxShotPrompt(shot: Shot, speakerVoice?: string) {
+export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot.duration) {
   const mode = effectiveShotAudioMode(shot)
   const lines = spokenLines(shot.voiceover || '')
   const spoken = lines.map(({ words }) => words)
-  const action = shotAction(shot.videoPrompt, shot.duration, spoken) ||
-    shotAction(shot.compiledVideoPrompt, shot.duration, spoken) || "Hold the opening pose with subtle natural motion."
+  const action = shotAction(shot.videoPrompt, duration, spoken) ||
+    shotAction(shot.compiledVideoPrompt, duration, spoken) || "Hold the opening pose with subtle natural motion."
   const camera = !shot.cameraMovement || shot.cameraMovement === "static"
     ? "Locked-off camera. Maintain the opening framing throughout, with no push-in or zoom."
     : `Use one continuous camera move (${shot.cameraMovement}) within this shot.`
-  const motion = `${camera} In ${shot.duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting, background and prop ownership as in the opening frame. Keep each person and prop unique.`
+  const motion = `${camera} In ${duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting, background and prop ownership as in the opening frame. Keep each person and prop unique.`
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
