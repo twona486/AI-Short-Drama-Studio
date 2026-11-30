@@ -3,12 +3,14 @@ import { confirmAction } from '@/utils/confirmAction'
 import { t as translate } from '@/i18n'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useProjectStore, useAssetsStore, useToastStore } from '@/stores'
+import { useProjectStore, useAssetsStore, useSettingsStore, useToastStore } from '@/stores'
 import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill } from '@/utils/videoStill'
 import { applyShotVideoModel } from '@/services/canvas/videoModel'
 import { generateShotVideo, generateShotFramePair, isFl2vaChainActive, rewriteShotPerformance, optimizeShotVideoPrompt } from '@/services/canvas/runner'
 import { mapPool, VIDEO_GEN_CONCURRENCY } from '@/services/canvas/jobs'
 import { getVideoPromptStyle } from '@/services/ai/runtime'
+import { pickDocVideoResolution, videoResolutionChoices } from '@/services/ai/modelOptions'
+import { LTX_DESKTOP_AUDIO_RESOLUTIONS } from '@/services/ai/capabilities/index'
 import { effectiveShotAudioMode, shotLipSyncDuration } from '@/utils/shot'
 import GlassCard from '@/components/common/GlassCard.vue'
 import GradientButton from '@/components/common/GradientButton.vue'
@@ -23,8 +25,6 @@ import FramePairSlots from '@/components/canvas/FramePairSlots.vue'
 import {
   normalizeH3GenMode,
   normalizeVideoGenModel,
-  normalizeVideoResolution,
-  videoAllows1080p,
   videoMaxSeconds,
   videoMinSeconds,
   type H3VideoGenMode,
@@ -38,6 +38,7 @@ import { openLightbox } from '@/composables/useLightbox'
 const router = useRouter()
 const project = useProjectStore()
 const assets = useAssetsStore()
+const settings = useSettingsStore()
 const toast = useToastStore()
 
 const generating = ref<Set<string>>(new Set())
@@ -160,12 +161,22 @@ function shotVideoNodeId(shot: Shot) {
 
 function shotVideoModel(shot: Shot): VideoGenModel {
   const node = project.current?.canvas?.nodes.find((n) => n.type === 'shotVideo' && n.data.shotId === shot.id)
-  return normalizeVideoGenModel(node?.data.videoModel)
+  return normalizeVideoGenModel(node?.data.videoModel ?? settings.config.defaultVideoModel)
 }
 
-function shotVideoResolution(shot: Shot): VideoResolution {
+function shotResolutionChoices(shot: Shot) {
+  const model = shotVideoModel(shot)
+  if (shot.audioMode === 'ltx-lip-sync') return [...LTX_DESKTOP_AUDIO_RESOLUTIONS]
+  if (shotH3Mode(shot) === 'fl2va') return []
   const node = project.current?.canvas?.nodes.find((n) => n.type === 'shotVideo' && n.data.shotId === shot.id)
-  return normalizeVideoResolution(node?.data.videoResolution, shotVideoModel(shot))
+  const profileId = node?.data.videoProfileId || shot.videoProfileId || settings.config.activeVideoId
+  const profile = settings.config.videos.find((item) => item.id === profileId)
+  return videoResolutionChoices({ model, profile: model === 'h3' ? profile : null })
+}
+
+function shotVideoResolution(shot: Shot) {
+  const node = project.current?.canvas?.nodes.find((n) => n.type === 'shotVideo' && n.data.shotId === shot.id)
+  return pickDocVideoResolution(node?.data.videoResolution ?? project.current?.settings.defaultVideoResolution, shotResolutionChoices(shot))
 }
 
 function setShotVideoModel(shot: Shot, model: VideoGenModel) {
@@ -507,10 +518,11 @@ async function next() {
           <div v-if="!isDigitalHuman" class="info-row">
             <VideoModelSelect :model-value="shotVideoModel(shot)" @update:model-value="setShotVideoModel(shot, $event)" />
           </div>
-          <div v-if="!isDigitalHuman && videoAllows1080p(shotVideoModel(shot)) && shotH3Mode(shot) !== 'fl2va'" class="info-row">
+          <div v-if="!isDigitalHuman && shotVideoNodeId(shot) && shotResolutionChoices(shot).length > 1" class="info-row">
             <span>{{ $t('common.resolution') }}</span>
             <VideoResolutionSeg
               :model-value="shotVideoResolution(shot)"
+              :choices="shotResolutionChoices(shot)"
               @update:model-value="setShotVideoResolution(shot, $event)"
             />
           </div>
