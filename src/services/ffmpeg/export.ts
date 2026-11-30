@@ -10,9 +10,12 @@
  */
 
 import { t } from "@/i18n"
-import { getFFmpeg, writeFile, readFile, toBlob, clearFS } from './client'
+import { createFFmpeg, getFFmpeg, writeFile, readFile, toBlob, clearFS } from './client'
 import { renderCaptionPng, type SubtitleCue } from './subtitle'
+import { finishClip, type RealEsrganExport } from './realEsrgan'
+import { isBelow720p } from './realEsrganOptions'
 import { probeMedia } from './probe'
+import { confirmAction } from '@/utils/confirmAction'
 import type { CaptionStyle, TimelineClip, TransitionType } from '@/types'
 
 export interface ExportInput {
@@ -44,6 +47,7 @@ export interface ExportInput {
   /** 샷별 오디오 설정은 전역 환경음 설정보다 우선할 수 있다. */
   sourceAudioMap?: Map<string, boolean>
   format?: 'mp4' | 'webm'
+  finishing?: RealEsrganExport
   onProgress?: (msg: string) => void
 }
 
@@ -69,7 +73,30 @@ function even(n: number): number {
 }
 
 export async function exportVideo(input: ExportInput): Promise<Blob> {
-  const ffmpeg = await getFFmpeg(input.onProgress)
+  const enabled = input.timeline.filter((clip) => clip.enabled)
+  const mediaForClip = (clip: TimelineClip) => input.mediaMap.get(clip.id) ?? input.mediaMap.get(clip.shotId)
+  const videos = enabled.filter((clip) => mediaForClip(clip)?.kind === 'video')
+  if (input.finishing) {
+    const { signal } = input.finishing
+    for (const clip of videos) {
+      signal.throwIfAborted()
+      const info = await probeMedia(mediaForClip(clip)!.blob).catch(() => ({ width: 0, height: 0 }))
+      if (!isBelow720p(info.width, info.height)) continue
+      signal.throwIfAborted()
+      if (!await confirmAction(t('realEsrgan.lowResolution'))) {
+        throw new DOMException(t('realEsrgan.cancelled'), 'AbortError')
+      }
+      break
+    }
+    signal.throwIfAborted()
+  }
+
+  const finishingSignal = input.finishing?.signal
+  const ffmpeg = finishingSignal
+    ? await createFFmpeg(undefined, finishingSignal)
+    : await getFFmpeg(input.onProgress)
+  const terminate = () => ffmpeg.terminate()
+  finishingSignal?.addEventListener('abort', terminate, { once: true })
   const format = input.format ?? 'mp4'
   const mimeType = `video/${format}`
   const width = even(input.width)
@@ -83,21 +110,23 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
   ffmpeg.on('log', logHandler)
 
   try {
+    finishingSignal?.throwIfAborted()
     await clearFS(ffmpeg)
     log(`Export started: ${format.toUpperCase()} ${width}×${height}@${input.fps}fps`)
     input.onProgress?.(t('ffmpegExport.prepare'))
 
-    const enabled = input.timeline.filter((c) => c.enabled)
     const totalDur = enabled.reduce((s, c) => s + Math.max(0.1, c.duration), 0)
     await writeFile(ffmpeg, 'silence.wav', makeSilentWav(Math.max(totalDur, 8) + 2))
 
+    let finishedVideos = 0
     let cursor = 0
     const concatLines: string[] = []
     const cues: SubtitleCue[] = []
 
     for (let i = 0; i < enabled.length; i++) {
+      input.finishing?.signal.throwIfAborted()
       const clip = enabled[i]
-      const media = input.mediaMap.get(clip.id) ?? input.mediaMap.get(clip.shotId)
+      const media = mediaForClip(clip)
       if (!media) {
         console.warn(`[export] clip ${clip.id} has no media; skipping`)
         continue
@@ -117,7 +146,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       const mediaSize = media.kind === 'video' && speed === 1
         ? await probeMedia(media.blob).catch(() => undefined)
         : undefined
-      const copyVideo = mediaSize?.width === width && mediaSize.height === height
+      const copyVideo = !input.finishing && mediaSize?.width === width && mediaSize.height === height
       const keepAmbient =
         (input.sourceAudioMap?.get(clip.id) ?? input.sourceAudioMap?.get(clip.shotId) ?? input.keepAmbientAudio !== false) &&
         media.kind === 'video'
@@ -145,6 +174,22 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         keepAmbient
       })
       log(`[${i}] ✓ Transcoded → ${outName}${keepAmbient ? ' (with ambient audio)' : ''}`)
+
+      if (input.finishing && media.kind === 'video') {
+        const finished = `clip_${i}_finished.mp4`
+        const finishing = input.finishing
+        finishing.onProgress(Math.round(finishedVideos / videos.length * 100))
+        await finishClip(ffmpeg, {
+          input: inName, normalizedAudio: outName, output: finished, sourceIn, duration, speed,
+          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1)
+        }, {
+          signal: finishing.signal,
+          onProgress: (percent) => finishing.onProgress(Math.round((finishedVideos + percent / 100) / videos.length * 100))
+        })
+        finishedVideos++
+        await ffmpeg.deleteFile(outName)
+        outName = finished
+      }
 
       try {
         await ffmpeg.deleteFile(inName)
@@ -212,6 +257,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       cursor += duration
     }
 
+    input.finishing?.signal.throwIfAborted()
     if (concatLines.length === 0) {
       throw new Error('타임라인에 내보낼 자료가 없습니다.')
     }
@@ -334,19 +380,22 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       }
     }
 
+    input.finishing?.signal.throwIfAborted()
     const data = await readFile(ffmpeg, outName)
     const blob = toBlob(data, mimeType)
     log(`✓ Exported: ${(blob.size / 1024 / 1024).toFixed(2)} MB`)
     return blob
   } catch (e) {
+    input.finishing?.signal.throwIfAborted()
     const ctx = `\n\n[Recent FFmpeg log]\n${recentLog.slice(-20).join('\n') || '(none)'}`
     throw wrapError(e, ctx)
   } finally {
     ffmpeg.off('log', logHandler)
-    try {
+    if (finishingSignal) {
+      finishingSignal.removeEventListener('abort', terminate)
+      terminate()
+    } else {
       await clearFS(ffmpeg)
-    } catch {
-      /* ignore */
     }
   }
 }

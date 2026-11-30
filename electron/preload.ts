@@ -1,3 +1,4 @@
+import type { EsrganBatch, EsrganReply } from '../src/services/ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "../src/services/ai/elevenLabsTts"
 import type { OpenAiTtsRequest, OpenAiTtsReply } from '../src/services/ai/openAiTts'
 import type { DrawThingsDesktopRequest, DrawThingsReply, DrawThingsProgress } from '../src/services/ai/drawThingsOptions'
@@ -36,6 +37,8 @@ export type DesktopAPI = {
     filters?: { name: string; extensions: string[] }[]
   }) => Promise<string | null>
   pickDirectory: () => Promise<string | null>
+  esrganBatch: (batch: EsrganBatch) => Promise<EsrganReply>
+  cancelEsrgan: (id: string) => void
   openPath: (filePath: string) => Promise<string>
   protectElevenLabsKey: (key: string) => Promise<string | null>
   elevenLabs: (request: ElevenLabsRequest) => Promise<ElevenLabsReply>
@@ -111,6 +114,8 @@ const api: DesktopAPI = {
   requestFileAccess: () => ipcRenderer.invoke('desktop:requestFileAccess'),
   openWindowsSecurity: () => ipcRenderer.invoke('desktop:openWindowsSecurity'),
   saveTextFile: (opts) => ipcRenderer.invoke('desktop:saveTextFile', opts),
+  esrganBatch: (batch) => ipcRenderer.invoke('desktop:esrganBatch', batch),
+  cancelEsrgan: (id) => ipcRenderer.send('desktop:cancelEsrgan', id),
   pickDirectory: () => ipcRenderer.invoke('desktop:pickDirectory'),
   openPath: (filePath) => ipcRenderer.invoke('desktop:openPath', filePath),
   protectElevenLabsKey: (key) => ipcRenderer.invoke("desktop:protectElevenLabsKey", key),

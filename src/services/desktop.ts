@@ -1,3 +1,4 @@
+import type { EsrganBatch, EsrganReply } from './ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "./ai/elevenLabsTts"
 import type { OpenAiTtsRequest, OpenAiTtsReply } from './ai/openAiTts'
 import type { DrawThingsDesktopRequest, DrawThingsReply, DrawThingsProgress } from './ai/drawThingsOptions'
@@ -35,6 +36,8 @@ export type DesktopAPI = {
     filters?: { name: string; extensions: string[] }[]
   }) => Promise<string | null>
   pickDirectory: () => Promise<string | null>
+  esrganBatch: (batch: EsrganBatch) => Promise<EsrganReply>
+  cancelEsrgan: (id: string) => void
   openPath: (filePath: string) => Promise<string>
   protectElevenLabsKey: (key: string) => Promise<string | null>
   elevenLabs: (request: ElevenLabsRequest) => Promise<ElevenLabsReply>

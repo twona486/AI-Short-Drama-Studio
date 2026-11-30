@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t as translate } from '@/i18n'
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore, useAssetsStore, useToastStore } from '@/stores'
-import { exportVideo, probeMedia, trimTimelineBySpeech } from '@/services/ffmpeg'
+import { exportVideo, trimTimelineBySpeech } from '@/services/ffmpeg'
+import { finalExportSize } from '@/utils/exportSize'
+import { supportsEsrgan } from '@/services/ffmpeg/realEsrganOptions'
 import GlassCard from '@/components/common/GlassCard.vue'
 import GradientButton from '@/components/common/GradientButton.vue'
 import Tag from '@/components/common/Tag.vue'
@@ -37,6 +39,10 @@ const ambientVolume = computed({
   set: (v: number) => project.setSettings({ originalVolume: v })
 })
 const exporting = ref(false)
+const finishExport = ref(false)
+const canFinishExport = supportsEsrgan(window.desktop?.platform)
+const finishingController = ref<AbortController | null>(null)
+const exportSize = computed(() => finalExportSize(project.current?.settings.aspectRatio ?? '16:9'))
 const progress = ref(0)
 const progressMsg = ref('')
 const resultUrl = ref<string | null>(null)
@@ -48,6 +54,7 @@ onMounted(async () => {
   await assets.refresh()
   ensureExportTimeline()
 })
+onUnmounted(() => finishingController.value?.abort())
 
 /** 편집 단계를 거치지 않은 캔버스 프로젝트는 내보낼 수 있도록 샷에서 타임라인을 구성한다. */
 function ensureExportTimeline(silent = false) {
@@ -88,6 +95,8 @@ async function doExport() {
   progress.value = 0
   progressMsg.value = translate('export.preparingAssets')
   resultUrl.value = null
+  const controller = canFinishExport && finishExport.value ? new AbortController() : null
+  finishingController.value = controller
 
   try {
     const mediaMap = new Map<string, { blob: Blob; kind: 'video' | 'image' }>()
@@ -188,19 +197,7 @@ async function doExport() {
       toast.warn(translate('export.missingVoice', { p0: missingVo }))
     }
 
-    let width = project.current.settings.width
-    let height = project.current.settings.height
-    if (isSpeech.value) {
-      for (const media of mediaMap.values()) {
-        if (media.kind !== 'video') continue
-        const info = await probeMedia(media.blob).catch(() => ({ width: 0, height: 0 }))
-        if ((info.width || 0) >= 16 && (info.height || 0) >= 16) {
-          width = info.width % 2 === 0 ? info.width : info.width - 1
-          height = info.height % 2 === 0 ? info.height : info.height - 1
-          break
-        }
-      }
-    }
+    const { width, height } = exportSize.value
     const exportTimeline = isSpeech.value
       ? workingTimeline.map((clip) => ({
           ...clip,
@@ -233,25 +230,39 @@ async function doExport() {
       sourceAudioMap,
       voiceoverAudioMap,
       format: format.value,
+      finishing: controller ? {
+        signal: controller.signal,
+        onProgress: (percent) => {
+          progressMsg.value = translate('realEsrgan.progress')
+          progress.value = percent / 100
+        }
+      } : undefined,
       onProgress: (msg) => {
         progressMsg.value = msg
+        if (controller) return
         // FFmpeg가 백분율을 제공하지 않아 진행률을 추정한다.
         progress.value = Math.min(0.95, progress.value + 0.05)
       }
     })
 
+    controller?.signal.throwIfAborted()
     resultUrl.value = URL.createObjectURL(blob)
     resultSize.value = blob.size
     progress.value = 1
     progressMsg.value = translate('export.completed')
     toast.success(translate('export.fileSize', { p0: formatSize(blob.size) }))
   } catch (e: unknown) {
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      toast.info(translate('realEsrgan.cancelled'))
+      return
+    }
     console.error('[ExportView] Export failed:', e)
     const msg = e instanceof Error ? e.message : String(e)
     const displayMsg = msg.length > 600 ? msg.slice(0, 600) + '...' : msg
     toast.error(translate('export.failed', { error: displayMsg }), 15000)
     progressMsg.value = translate('export.failurePrefix', { error: (msg.split('\n')[0] ?? msg).slice(0, 200) })
   } finally {
+    finishingController.value = null
     exporting.value = false
   }
 }
@@ -341,6 +352,14 @@ const segmentSummary = computed(() => {
             </div>
           </div>
 
+          <div v-if="canFinishExport" class="field">
+            <label class="check">
+              <input v-model="finishExport" type="checkbox" />
+              <span>{{ $t('realEsrgan.label') }}</span>
+            </label>
+            <p class="hint">{{ $t('realEsrgan.hint') }}</p>
+          </div>
+
           <div class="field">
             <span>{{ $t('common.caption') }}</span>
             <label class="check">
@@ -399,6 +418,7 @@ const segmentSummary = computed(() => {
             <ProgressRing :progress="progress" :size="100" :stroke-width="6" show-label />
             <div class="exporting-msg">{{ progressMsg }}</div>
             <p class="hint">{{ $t('export.processing') }}</p>
+            <button v-if="finishingController" type="button" @click="finishingController.abort()">{{ $t('realEsrgan.cancel') }}</button>
           </div>
         </GlassCard>
 
@@ -462,7 +482,7 @@ const segmentSummary = computed(() => {
           </div>
           <div class="kv">
             <span>{{ $t('common.resolutionLabel') }}</span>
-            <b>{{ project.current?.settings.width }}×{{ project.current?.settings.height }}</b>
+            <b>{{ exportSize.width }}×{{ exportSize.height }}</b>
           </div>
           <div class="kv">
             <span>{{ $t('common.frameRate') }}</span><b>{{ project.current?.settings.fps }}fps</b>
