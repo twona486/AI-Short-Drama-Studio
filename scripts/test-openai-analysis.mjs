@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -209,6 +210,7 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
   const settings = loadSettings(context)
   settings.patchLlm({ apiKey: 'test-openai' })
   const prompts = []
+  let shotPromptHash
   const shot = {
     title: '벽시계 아래', subjectNames: ['지우'], sceneName: '역 대합실',
     visualPrompt: 'Early light slants over pale floor tiles.', duration: 6,
@@ -220,6 +222,7 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
     const { messages } = JSON.parse(init.body)
     const system = messages.find(({ role }) => role === 'system').content
     prompts.push(system)
+    if (system.includes("You are the film storyboard team")) shotPromptHash = createHash("sha256").update(JSON.stringify(messages)).digest("hex")
     const answer = system.includes('Extract only physical filming locations')
       ? { h3Aesthetic: 'Layered transparent washes and a soft gray palette.', scenes: [{ name: '역 대합실', description: '천장이 높고 회색 타일 바닥이 펼쳐진 공간이에요.', mainAnchor: '벽시계', lighting: '새벽빛' }] }
       : system.includes('소품만 추출')
@@ -236,8 +239,8 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
     content: '# 새벽 역\n\n## 장면 1 | 역 대합실\n\n지우가 벽시계 아래에 멈춰 선다.\n\n**지우:** 아직 늦지 않았어.',
     style: '🖌 수채화',
     shotDuration: 6,
-    maxShotDuration: 10,
-    allowedShotDurations: [2, 3, 4, 5, 6, 8, 10],
+    maxShotDuration: 15,
+    allowedShotDurations: Array.from({ length: 15 }, (_, i) => i + 1),
     aspectRatio: '16:9',
     mode: 'extract'
   }
@@ -253,7 +256,10 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
     existingSubjects: subjects,
     existingScenes: scenes
   })).result.shots
-  assert.ok(prompts.some((prompt) => prompt.includes('allows at most 10 seconds per shot') && prompt.includes('2, 3, 4, 5, 6, 8, 10')))
+  assert.ok(prompts.some((prompt) => prompt.includes('allows at most 15 seconds per shot') && prompt.includes('13, 14, 15')))
+  assert.equal(shotPromptHash, "51cd19a49a0a68f2fcfc852d0b9accccee00c33189a7187fe10e973f2a5eb432")
+  assert.equal(shots.length, 1)
+  assert.equal(shots[0].videoPrompt, shot.videoPrompt + "\nCast: 지우. Match stable appearance to each reference. Include only this cast.")
   assert.equal(shots[0].title, '벽시계 아래')
   assert.match(shots[0].visualPrompt, /Watercolor/)
   assert.match(shots[0].voiceover, /아직 늦지 않았어/)
@@ -324,4 +330,72 @@ test('데스크톱에서 URL·base64 이미지 파트를 넘기고 JSON 모드 �
     assert.equal(body.reasoning_effort, 'none')
     assert.ok(!Object.hasOwn(body, 'max_tokens'))
   }
+})
+
+test('추출에서 빠진 대사는 구간 수리와 검토용 샷으로 원문을 복구해요', async (context) => {
+  const settings = loadSettings(context)
+  settings.patchLlm({ apiKey: 'test-openai' })
+  const retries = []
+  globalThis.fetch = async (_url, init) => {
+    const { messages } = JSON.parse(init.body)
+    const system = messages[0].content
+    if (system.startsWith('Create one insertable shot')) {
+      retries.push(JSON.parse(messages[1].content).flatMap(gap => gap.lines.map(line => line.id)))
+      const shots = retries.length === 1
+        ? [{ line: 'D2', title: '대답', visualPrompt: 'Close-up of Jiwoo by the clock.', videoPrompt: 'The camera holds on Jiwoo.', duration: 5 }]
+        : []
+      return Response.json(completion(JSON.stringify({ shots })))
+    }
+    return Response.json(completion(JSON.stringify({ shots: [{
+      title: '출발', duration: 6, subjectNames: ['지우'], sceneName: '역',
+      visualPrompt: 'Wide shot of Jiwoo at a railway station.',
+      videoPrompt: '0–3s: A wide shot tracks Jiwoo into the waiting room. 3–6s: The camera settles as Jiwoo stops under the clock.',
+      voiceover: '지우: 갑니다.'
+    }] })))
+  }
+  const { result } = await generateStoryboard({
+    topic: '역', content: '## 장면 1 | 역\n\n지우: 갑니다.\n\n지우: 기억할게요.\n\n지우: 꼭 돌아옵니다.',
+    style: 'cinematic', shotDuration: 6, aspectRatio: '16:9',
+    mode: 'extract', extractStartAt: 'shots', extractStopAfter: 'shots',
+    existingSubjects: [{ id: 'a', name: '지우', kind: 'person' }],
+    existingScenes: [{ id: 'b', name: '역' }]
+  })
+  assert.deepEqual(retries, [['D2', 'D3'], ['D3']])
+  assert.deepEqual(result.shots.map(shot => shot.voiceover), ['지우: 갑니다.', '지우: 기억할게요.', '지우: 꼭 돌아옵니다.'])
+  assert.equal(result.shots.at(-1).status, 'needs-review')
+  assert.match(result.shots.at(-1).title, /D3$/)
+  assert.match(result.dialogueNotice, /D3/)
+})
+
+test('단일 컷 추출은 대사 ID를 원문으로 조립하고 6샷 한도를 적용하지 않아요', async (context) => {
+  const settings = loadSettings(context)
+  settings.patchLlm({ apiKey: 'test-openai' })
+  const { videoDurationCapability } = await server.ssrLoadModule('/src/services/ai/capabilities/video.ts')
+  const { cutProfile } = videoDurationCapability({ profile: { provider: 'ltx-desktop' }, resolution: '540p' })
+  const prompts = []
+  const lines = Array.from({ length: 8 }, (_, i) => `지우: ${i + 1}번 안내입니다.`)
+  globalThis.fetch = async (_url, init) => {
+    const { messages } = JSON.parse(init.body)
+    const system = messages[0].content
+    prompts.push(system)
+    const shots = system.includes('CUTTING GRAMMAR') ? lines.map((_, index) => ({
+      title: `안내 ${index + 1}`, shotSize: 'Close-up', angle: 'profile',
+      visualPrompt: 'Jiwoo is standing by the station clock.',
+      videoPrompt: '0–2s: The camera holds a profile close-up on 지우 as she turns her eyes toward the window. 2–5s: The camera maintains the same angle while the station clock comes into focus behind her shoulder.',
+      lines: [`D${index + 1}`], voiceover: '지우: 모델이 바꿔 쓴 대사.',
+      duration: 5, subjectNames: ['지우'], sceneName: '역'
+    })) : []
+    return Response.json(completion(JSON.stringify({ shots })))
+  }
+  const { result } = await generateStoryboard({
+    topic: '역', content: `#1. 역\n\n${lines.join('\n\n')}`,
+    style: 'cinematic', shotDuration: 5, aspectRatio: '16:9',
+    mode: 'extract', extractStartAt: 'shots', extractStopAfter: 'shots',
+    existingSubjects: [{ id: 'a', name: '지우', kind: 'person' }],
+    existingScenes: [{ id: 'b', name: '역' }],
+    maxShotDuration: cutProfile.max, allowedShotDurations: cutProfile.durations, cutProfile
+  })
+  assert.deepEqual(result.shots.map(shot => shot.voiceover), lines)
+  assert.match(prompts[0], /CUTTING GRAMMAR/)
+  assert.doesNotMatch(prompts[0], /Never exceed \d+ shots|Combine nearby reactions/)
 })

@@ -1,5 +1,7 @@
 import { DIALOGUE_LANGUAGES, dialogueLanguage, dialogueLanguagePrompt, type DialogueLanguage } from '@/utils/dialogueLanguage'
-import { splitStoryboardDuration, storyboardDurationInstruction } from './storyboardDuration'
+import type { VideoCutProfile } from './capabilities/video'
+import { SPLIT_RULES, coverageRules } from './storyboardSplitRules'
+import { splitShotByCoverage, splitStoryboardDuration, storyboardDurationInstruction, varyCoverageFraming } from './storyboardDuration'
 /**
  * 스토리보드 생성 서비스
  *
@@ -10,10 +12,10 @@ import { splitStoryboardDuration, storyboardDurationInstruction } from './storyb
  * 실패하거나 설정이 없으면 데모 데이터를 사용한다.
  */
 
-import { uiPunctuation } from '@/i18n'
+import { t, uiPunctuation } from '@/i18n'
 import { callLLM, getAIMode, type LLMMessage, type LLMContentPart } from './client'
 import { assertScriptCompletion } from './scriptCompletion'
-import { dialogueVerbatimIssues } from '@/utils/dialogueVerbatim'
+import { dialogueLedger, dialogueVerbatimIssues, validateLedgerCoverage, type DialogueLine } from '@/utils/dialogueVerbatim'
 import { PLAY_LLM_TIMEOUT_MS, isAbortError, isTimeoutAbort, throwIfAborted } from './abort'
 import { mockStoryboardFromPrompt } from './mock'
 import type { Scene, Script, Shot, ShotAudioMode, StoryProp, Subject, VisualStyle } from '@/types'
@@ -59,6 +61,7 @@ export interface StoryboardInput {
   /** 선택한 영상 모델의 샷당 최대 길이. 동작이 이 범위 안에서 이어져야 한다. */
   maxShotDuration?: number
   allowedShotDurations?: number[]
+  cutProfile?: VideoCutProfile
   aspectRatio: string
   /** 원고 키워드(선택) */
   keywords?: string[]
@@ -287,6 +290,7 @@ function isLongFormPlay(input: Pick<StoryboardInput, 'workflowMode' | 'content'>
 }
 
 export interface StoryboardShot {
+  status?: 'needs-review'
   /** 짧은 제목(3~8자) */
   title: string
   /**
@@ -317,6 +321,7 @@ export interface StoryboardShot {
   sceneId?: string
   purpose?: string
   shotSize?: string
+  angle?: string
   blocking?: string
   eyeline?: string
   continuity?: string
@@ -324,6 +329,7 @@ export interface StoryboardShot {
 }
 
 export interface StoryboardResult {
+  dialogueNotice?: string
   /** 프로젝트 전체 분위기(한국어 1~2문단) */
   aesthetic?: string
   h3Aesthetic?: string
@@ -650,15 +656,16 @@ async function repairStoryboardOnce(
       : 'Create an individual subjects record for every character. Do not compress them into a single “protagonist.”'
   const repairTargetSec =
     Number(input.targetDurationSec) || extractTargetDurationSec(input.topic, input.content)
+  const cut = input.cutProfile?.strategy === 'coverage' ? input.cutProfile : undefined
   const repairShotCap = shotBudgetFromDuration(repairTargetSec, input.maxShotDuration)
-  const durationBlock = repairTargetSec
-    ? `\n[Required final duration] The user requests ${repairTargetSec} seconds. Accept only ${repairTargetSec - DURATION_TOLERANCE_SEC}–${repairTargetSec + DURATION_TOLERANCE_SEC} seconds. Aim for ${repairShotCap} shots, allowing more when necessary to preserve speech and the per-shot cap. If needed, combine adjacent shots in the same location with the same cast and use camera movement and blocking rather than cuts. Keep key events. Each duration must be ${MIN_SHOT_SEC}–${shotDurationLimit(input)} seconds, with a total in the requested range.`
+  const durationBlock = cut ? `\n${coverageRules(cut)}${repairTargetSec ? ` Aim for a total runtime of ${repairTargetSec} seconds.` : ''}` : repairTargetSec
+    ? `\n[Required final duration] The user requests ${repairTargetSec} seconds. Accept only ${repairTargetSec - DURATION_TOLERANCE_SEC}–${repairTargetSec + DURATION_TOLERANCE_SEC} seconds. Aim for ${repairShotCap} shots, allowing more when necessary to preserve speech and the per-shot cap. ${SPLIT_RULES.sequence.merge} Keep key events. Each duration must be ${MIN_SHOT_SEC}–${shotDurationLimit(input)} seconds, with a total in the requested range.`
     : ''
   const repair = await callLLM({
     messages: [
       {
         role: 'system',
-          content: `${importedDirectorPrefix()}${dialogueLanguagePrompt(input.dialogueLanguage)}\nYou are the supervising editor for the short film. The previous JSON failed review. Re-extract it and fix all listed issues before returning it.${durationBlock} ${input.allowedShotDurations?.length ? storyboardDurationInstruction(input.allowedShotDurations) : ''} Do not add products, characters, numbers, or facts the user did not mention. Restore only processes already shown or clearly implied within this request. Do not write consequences beyond its boundary.\n${extractHint}\n${NARRATIVE_CONTINUITY_RULES}\n${SPEAKER_STAGING_RULES}\nWhen a major event has been compressed away or adjacent shots do not connect, split, insert, or reorder shots near the gap to show the missing process and reactions within the episode. Keep unrelated shots and the user's suspenseful stopping point. Each added shot needs continuity in the form of a specific preceding ending → visible change → specific state for the next shot.\nUse a distinct 3–8-character title per shot, never a generic "Shot". Divide original text by meaning across voiceover. Default to h3-dialogue and use h3-voiceover only for explicit narration. Keep 2–4 consecutive short lines of one intent together in a 7–10-second shot where possible. Reserve a single line for short reactions or transitions. Do not exceed duration*4 characters. Use "Character name: line" for speaker identification; H3 removes the prefix.\nChoose framing based on action, spatial relations, setting, and emotion. Use close framing when the expression matters and the environment can be omitted. Use medium or group framing for handoffs, arguments, questions and answers, interpersonal distance, environmental pressure, or group reactions. Do not make every speaker a close-up; identify the one speaker and others' reactions.\nWrite user-facing titles and descriptions in Korean (한국어). Write visualPrompt, videoPrompt, and h3Aesthetic in English for generation. Preserve supplied lines and explicitly requested Korean on-screen text. Make visualPrompt a visible still frame with setting, clothing, and light, and keep it distinct from videoPrompt. h3Aesthetic covers material, lighting, color, and cinematography, without tag lists.\n${videoPerformanceSpec(getVideoPromptStyle())}\nReturn one complete, valid JSON object.`
+          content: `${importedDirectorPrefix()}${dialogueLanguagePrompt(input.dialogueLanguage)}\nYou are the supervising editor for the short film. The previous JSON failed review. Re-extract it and fix all listed issues before returning it.${durationBlock} ${!cut && input.allowedShotDurations?.length ? storyboardDurationInstruction(input.allowedShotDurations) : ''} Do not add products, characters, numbers, or facts the user did not mention. Restore only processes already shown or clearly implied within this request. Do not write consequences beyond its boundary.\n${extractHint}\n${NARRATIVE_CONTINUITY_RULES}\n${cut ? SYSTEM_CUE_RULES : SPEAKER_STAGING_RULES}\nWhen a major event has been compressed away or adjacent shots do not connect, split, insert, or reorder shots near the gap to show the missing process and reactions within the episode. Keep unrelated shots and the user's suspenseful stopping point. Each added shot needs continuity in the form of a specific preceding ending → visible change → specific state for the next shot.\nUse a distinct 3–8-character title per shot, never a generic "Shot". Divide original text by meaning across voiceover. Default to h3-dialogue and use h3-voiceover only for explicit narration. ${cut ? 'Use one speaker turn per shot at its natural pace.' : SPLIT_RULES.sequence.repair} Use "Character name: line" for speaker identification; H3 removes the prefix.\nChoose framing based on action, spatial relations, setting, and emotion. Use close framing when the expression matters and the environment can be omitted. Use medium or group framing for handoffs, arguments, questions and answers, interpersonal distance, environmental pressure, or group reactions. Do not make every speaker a close-up; identify the one speaker and others' reactions.\nWrite user-facing titles and descriptions in Korean (한국어). Write visualPrompt, videoPrompt, and h3Aesthetic in English for generation. Preserve supplied lines and explicitly requested Korean on-screen text. Make visualPrompt a visible still frame with setting, clothing, and light, and keep it distinct from videoPrompt. h3Aesthetic covers material, lighting, color, and cinematography, without tag lists.\n${videoPerformanceSpec(getVideoPromptStyle())}\nReturn one complete, valid JSON object.`
       },
       {
         role: 'user',
@@ -678,6 +685,8 @@ async function repairStoryboardOnce(
     content: input.content,
     keywords: input.keywords,
     allowedShotDurations: input.allowedShotDurations,
+    cutProfile: input.cutProfile,
+    dialogueLanguage: input.dialogueLanguage,
     maxShotDuration: input.maxShotDuration
   })
 }
@@ -742,6 +751,7 @@ interface ShotWorkBatch {
   excerpt: string
   previousHint?: string
   nextHint?: string
+  ledger?: DialogueLine[]
 }
 
 function splitLongStoryBeat(text: string, maxChars: number): string[] {
@@ -927,6 +937,80 @@ function buildShotWorkBatches(play: string, targetBatches?: number): ShotWorkBat
   }))
 }
 
+function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
+  const source = play.split(/\r?\n/)
+  const ledger = dialogueLedger(play, names)
+  const batches: ShotWorkBatch[] = []
+  let start = 0
+  let count = 0
+  let size = 0
+  const linesByStart = new Map(ledger.map(line => [line.sourceIndex, line]))
+  const continuation = new Set(ledger.flatMap(line =>
+    source.slice(line.sourceIndex + 1, (line.endIndex ?? line.sourceIndex) + 1)
+      .map((_, i) => line.sourceIndex + i + 1)
+  ))
+  const flush = (end: number) => {
+    const excerpt = source.slice(start, end).join('\n').trim()
+    if (excerpt) batches.push({
+      index: batches.length,
+      label: ledger.find(line => line.sourceIndex >= start && line.sourceIndex < end)?.scene || '대본 장면',
+      excerpt,
+      ledger: ledger.filter(line => line.sourceIndex >= start && line.sourceIndex < end)
+    })
+    start = end
+    count = 0
+    size = 0
+  }
+  source.forEach((line, index) => {
+    if (!continuation.has(index) && (
+      (count > 0 && /^#+\s*(?:\d|장면|场景|scene)/i.test(line)) ||
+      (size >= SHORT_PLAY_MAX_CHARS || count >= 10) && Boolean(line.trim())
+    )) flush(index)
+    if (linesByStart.has(index)) count++
+    size += line.length + 1
+  })
+  flush(source.length)
+  return batches.map((batch, index) => ({
+    ...batch,
+    previousHint: batches[index - 1]?.excerpt.slice(-320),
+    nextHint: batches[index + 1]?.excerpt.slice(0, 320)
+  }))
+}
+
+function coverageBatchMessages(input: StoryboardInput, profile: VideoCutProfile, batch: ShotWorkBatch,
+  subjectNames: string[], sceneNames: string[], directives: string, estimate: number): LLMMessage[] {
+  const ledger = batch.ledger || []
+  const dialogue = ledger.length
+    ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once.'
+    : 'Copy original dialogue or narration verbatim into voiceover, including any explicit speaker labels.'
+  return [
+    {
+      role: 'system',
+      content: `${dialogueLanguagePrompt(input.dialogueLanguage)}
+You are the cutting editor for this excerpt. Preserve the screenplay's characters, actions, dialogue, and explicitly specified screen text.
+${coverageRules(profile)}
+Aim for about ${estimate} shots. Add the shots needed for the script.
+${dialogue}
+Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
+${DIRECTOR_TIMELINE_SPEC}
+${SYSTEM_CUE_RULES}
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","continuity":"opening → change → ending","propFocus":"featured prop or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+    },
+    {
+      role: 'user',
+      content: `Established cast: ${subjectNames.join('、')}
+Established locations: ${sceneNames.join('、')}
+Film-wide continuity constraints: ${directives}
+Previous excerpt ending for continuity only: ${batch.previousHint || ''}
+Next excerpt opening for continuity only: ${batch.nextHint || ''}
+Dialogue ledger:
+${ledger.map(line => `${line.id} ${line.speaker}: ${line.text}`).join('\n')}
+Script excerpt:
+${batch.excerpt}`
+    }
+  ]
+}
+
 function verbatimSplitRule(verbatim?: boolean): string {
   if (!verbatim) return 'Split into shots while keeping every line, speaker and order verbatim. Split a shot if the dialogue does not fit. Use videoPrompt for performance and voiceover for the actual dialogue.\n'
   return `[Imported script: break down without rewriting] This is the user's complete script. Do not polish, rephrase, extend, or alter lines. Do not turn dialogue into narration or narration into dialogue. Copy the original spoken words verbatim into voiceover. Use only specified people, actions, and locations in visualPrompt and videoPrompt. Do not add events, props, reactions, or outcomes. Preserve shot order from the script.\n`
@@ -952,9 +1036,13 @@ async function generateShotWorkBatch(
     1,
     Math.min(SHORT_PLAY_MAX_SHOTS, Math.round(Number(shotBudget) || SHOTS_PER_BATCH))
   )
+  const cut = input.cutProfile?.strategy === 'coverage' ? input.cutProfile : undefined
+  const coverageEstimate = Math.max(4, (batch.ledger || []).filter((line, index, rows) =>
+    index === 0 || line.speaker !== rows[index - 1].speaker || line.sourceIndex > (rows[index - 1].endIndex ?? rows[index - 1].sourceIndex) + 2
+  ).length + 3)
   const budgetLine =
     totalShotBudget && totalShotBudget > 0
-      ? `\nTarget runtime: ${targetDurationSec || '?'}s with tolerance of ${DURATION_TOLERANCE_SEC}s. Aim for ${totalShotBudget} shots total and about ${limit} in this excerpt. Add shots if required to fit all dialogue and narration. Combine continuous action and dialogue in the same setting where possible. Do not add silent shots to reach the count.${durationCap ? `Excerpt runtime: about ${durationCap}s.` : ''}`
+      ? `\nTarget runtime: ${targetDurationSec || '?'}s with tolerance of ${DURATION_TOLERANCE_SEC}s. Aim for ${totalShotBudget} shots total and about ${limit} in this excerpt. Add shots if required to fit all dialogue and narration. ${SPLIT_RULES.sequence.budget} Do not add silent shots to reach the count.${durationCap ? `Excerpt runtime: about ${durationCap}s.` : ''}`
       : ''
   const parseBatch = (content: string): Record<string, unknown>[] => {
     try {
@@ -974,7 +1062,7 @@ async function generateShotWorkBatch(
   }
   const ask = async () =>
     callLLM({
-      messages: [
+      messages: cut ? coverageBatchMessages(input, cut, batch, subjectNames, sceneNames, directives, coverageEstimate) : [
         {
           role: 'system',
           content: `${importedDirectorPrefix()}${verbatimSplitRule(input.verbatim)}${dialogueLanguagePrompt(input.dialogueLanguage)}
@@ -983,7 +1071,7 @@ You are the film storyboard team for this excerpt only. Break it into 1–${limi
 Give each shot a visible opening state, trigger, action, reaction, camera motivation and final frame. Use static framing only when motivated. Preserve the excerpt's actions and verbatim dialogue. Put speaker and original line in voiceover. Use h3-voiceover for explicitly off-screen narration, h3-dialogue for on-screen delivery, and an empty line with none when silent.
 ${SHORT_DRAMA_SHOT_RULES}
 ${SYSTEM_CUE_RULES}
-When the source contains dialogue, let most shots carry it. Keep necessary silent transitions near two to four seconds. Avoid consecutive nearly ten-second silent shots. Combine nearby reactions and movement into a dialogue shot when appropriate. Add shots rather than dropping source lines. Preserve genuinely silent source passages. Every shot needs new action, information or emotion.
+When the source contains dialogue, let most shots carry it. Keep necessary silent transitions near two to four seconds. Avoid consecutive nearly ten-second silent shots. ${SPLIT_RULES.sequence.reaction} Add shots rather than dropping source lines. Preserve genuinely silent source passages. Every shot needs new action, information or emotion.
 Use visualPrompt for a representative still. Write videoPrompt as two to five timed, executable English beats from zero to the end. Include the active speaker, listeners' position and response, expression, camera motion and meaningful environment reactions such as cloth, rain or light. Avoid repeating the still or dividing time evenly by default.
 ${DIRECTOR_TIMELINE_SPEC}
 Write titles, purpose, labels and sound notes in natural Korean using 해요체 (polite informal), with English visual and video prompts. Keep every actor's eyeline inside the scene.
@@ -995,7 +1083,7 @@ Return JSON: {"shots":[{"title":"short Korean title","purpose":"dramatic functio
           content: `Work batch: ${batch.label}
 Established cast: ${subjectNames.join('、') || '(use source text)'}
 Established locations: ${sceneNames.join('、') || '(use source text)'}
-Use ${MIN_SHOT_SEC}–${shotDurationLimit(input)}s per shot, depending on action and dialogue.${durationCap ? `Excerpt runtime: about ${durationCap}s.` : ''}Keep continuous action by the same cast in one location together when it fits the model limit.${budgetLine}
+Use ${MIN_SHOT_SEC}–${shotDurationLimit(input)}s per shot, depending on action and dialogue.${durationCap ? `Excerpt runtime: about ${durationCap}s.` : ''}${SPLIT_RULES.sequence.excerpt}${budgetLine}
 ${directives ? `\nFilm-wide continuity constraints:\n${directives}\n` : ''}
 ${batch.previousHint ? `Previous batch ending for continuity only; do not repeat it:\n${batch.previousHint}\n` : ''}
 Script excerpt:
@@ -1008,14 +1096,24 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
       // 일부 호환 API가 동시 JSON 형식 요청에서 시간 초과될 수 있다.
       // 프롬프트는 JSON을 우선 요청하고 파서는 일반 텍스트도 받는다.
       jsonMode: false,
-      maxTokens: Math.max(3200, limit * 1300),
+      maxTokens: Math.max(3200, cut ? coverageEstimate * 1100 : limit * 1300),
       signal: input.signal,
       timeoutMs: retry ? FILM_SHOT_OUTLINE_TIMEOUT_MS : 90_000
     })
   try {
     const response = await ask()
     const rows = parseBatch(response.content)
+    const seenLines = new Set<string>()
     const shots = rows.map((item: Record<string, unknown>): Record<string, unknown> => {
+      if (cut && batch.ledger?.length && Array.isArray(item.lines)) {
+        const ids = item.lines
+        const lines = batch.ledger.filter(line => ids.includes(line.id) && !seenLines.has(line.id))
+        lines.forEach(line => seenLines.add(line.id))
+        const numbered = lines.map(line => `${line.speaker}: ${line.text}`)
+        const narration = String(item.voiceover || '').trim()
+        if (narration && !dialogueLedger(narration, subjectNames).length) numbered.push(narration)
+        item = { ...item, voiceover: numbered.join('\n') }
+      }
       const text = `${item.title || ''}\n${item.visualPrompt || ''}\n${item.videoPrompt || ''}\n${item.voiceover || ''}`
       const inferredSubjects = subjectNames.filter((name) => name && text.includes(name))
       const inferredScene = sceneNames.find((name) => name && text.includes(name))
@@ -1477,7 +1575,7 @@ Report visible facts only. Do not infer brands, specifications, prices, efficacy
     ...(input.keywords ?? [])
   )
   const hasUserStyle = Boolean(mediumPhrase)
-  const directorPlaybook = directorPlaybookText()
+  const directorPlaybook = input.cutProfile?.strategy === 'coverage' ? coverageRules(input.cutProfile) : directorPlaybookText()
   const extractMode = input.mode === 'extract'
 
   if (extractMode) {
@@ -1613,7 +1711,7 @@ Return a top-level object with a nonempty scenes array. Do not nest inside data 
       if (!rows.length) throw new Error('캐릭터 추출에 실패했습니다. 대본에 캐릭터 섹션이나 대사의 화자 이름이 없고 모델도 명단을 반환하지 않았습니다.')
       const normalized = normalizeStoryboard(
         { subjects: rows, scenes: [], shots: [] },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, maxShotDuration: input.maxShotDuration }
+        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
       const props = await pullRecurringProps(play, normalized.subjects ?? [])
       await input.onExtractStage?.('subjects', { subjects: normalized.subjects, props, scenes: [], shots: [] })
@@ -1670,7 +1768,7 @@ ${extractPlayForSceneStage(play)}`
       if (!rows.length) throw new Error('장면을 추출하지 못했습니다. 대본에 ‘환경과 장면’이나 ‘실내｜장소’가 없고 모델 응답에도 장소가 없습니다. 캐릭터 노드는 저장했습니다.')
       const normalized = normalizeStoryboard(
         { ...scenePart.raw, subjects: subjectPart.raw.subjects || [], scenes: rows, shots: [] },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, maxShotDuration: input.maxShotDuration }
+        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
       await input.onExtractStage?.('scenes', { ...normalized, shots: [] })
       onProgress?.(`✓ 장면 ${normalized.scenes?.length || 0}개를 저장했습니다.`)
@@ -1698,13 +1796,16 @@ ${extractPlayForSceneStage(play)}`
     const maxShotSec = shotDurationLimit(input)
     const slices = durationSlices(targetDurationSec, maxShotSec)
     const totalShotBudget = slices.length
-    const wholePlay = play.length <= SHORT_PLAY_MAX_CHARS && (!totalShotBudget || totalShotBudget <= SHORT_PLAY_MAX_SHOTS)
-    const workBatches = wholePlay
+    const coverage = input.cutProfile?.strategy === 'coverage'
+    const wholePlay = !coverage && play.length <= SHORT_PLAY_MAX_CHARS && (!totalShotBudget || totalShotBudget <= SHORT_PLAY_MAX_SHOTS)
+    const workBatches = coverage ? buildCoverageBatches(play, subjectNames) : wholePlay
       ? [{ index: 0, label: '전체 이야기', excerpt: play }]
       : buildShotWorkBatches(play, totalShotBudget || undefined)
     if (!workBatches.length) throw new Error('대본 본문이 비어 있어 샷을 나눌 수 없습니다.')
     onProgress?.(
-      wholePlay
+      coverage
+        ? t('canvasRunner.coverageBatches', { count: workBatches.length })
+        : wholePlay
         ? '대사 원문을 보존하고 이어지는 동작을 한 샷에 담아 전체 스토리보드를 작성하는 중…'
         : slices.length
         ? `목표 길이 ${targetDurationSec}초, 샷당 최대 ${maxShotSec}초 → 작업 그룹 ${workBatches.length}개(${slices.join(' + ')}초)`
@@ -1733,7 +1834,7 @@ ${extractPlayForSceneStage(play)}`
       const shots = rows.flatMap((batch) => batch || [])
       return normalizeStoryboard(
         { ...scenePart.raw, subjects: subjectRows, scenes: sceneRows, shots },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, maxShotDuration: input.maxShotDuration }
+        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
     }
     const landFinishedBatch = async (
@@ -1904,6 +2005,8 @@ ${extractPlayForSceneStage(play)}`
         content: input.content,
         keywords: input.keywords,
         allowedShotDurations: input.allowedShotDurations,
+        cutProfile: input.cutProfile,
+        dialogueLanguage: input.dialogueLanguage,
         maxShotDuration: input.maxShotDuration
       }),
       { ...input, targetDurationSec: targetDurationSec || input.targetDurationSec },
@@ -1917,12 +2020,14 @@ ${extractPlayForSceneStage(play)}`
         const repairInput = { ...input, targetDurationSec: targetDurationSec || input.targetDurationSec }
         const repaired = await repairStoryboardOnce(parsed, repairInput, parallelModel, pacingIssues)
         const issues = storyboardQualityIssues(repaired, repairInput)
-        if (repaired.shots.length && !issues.some(issue => issue.startsWith('필수 수정') || issue.startsWith('긴 무대사 구간'))) parsed = repaired
+        if (repaired.shots.length && !issues.some(issue => issue.startsWith('Critical:') || issue.startsWith('필수 수정') || issue.startsWith('긴 무대사 구간'))) parsed = repaired
       } catch (error) {
         if (input.signal?.aborted) throw error
         log(`⚠ 대사가 없는 구간을 조정하지 못해 초안을 보관했어요. ${(error as Error).message}`)
       }
     }
+    parsed.dialogueNotice = await restoreExtractedDialogue(parsed, input, parallelModel)
+    if (coverage) parsed.shots = varyCoverageFraming(parsed.shots)
     const warnings = storyboardQualityIssues(parsed, input)
     if (warnings.length) {
       log(`⚠ 스토리보드 초안을 보관했어요. 확인할 항목 ${warnings.length}개 · ${warnings.join(' · ')}`)
@@ -1942,7 +2047,8 @@ ${extractPlayForSceneStage(play)}`
   const budgetSec =
     Number(input.targetDurationSec) || extractTargetDurationSec(input.topic, input.content)
   const budgetShots = shotBudgetFromDuration(budgetSec, input.maxShotDuration)
-  const budgetLine = budgetShots
+  const cut = input.cutProfile?.strategy === 'coverage' ? input.cutProfile : undefined
+  const budgetLine = cut ? (budgetSec ? `\nAim for a total runtime of ${budgetSec} seconds.` : '') : budgetShots
     ? `\n[Shot and duration limits] The requested final duration is ${budgetSec} seconds, with a ${shotDurationLimit(input)}-second maximum per shot and ${budgetShots} shots total. Total duration must be within ${budgetSec - DURATION_TOLERANCE_SEC}–${budgetSec + DURATION_TOLERANCE_SEC} seconds.`
     : ''
 
@@ -2002,7 +2108,7 @@ Return JSON only without explanation.`
       content: `${directorPlaybook}
 
 ${NARRATIVE_CONTINUITY_RULES}
-${SPEAKER_STAGING_RULES}
+${cut ? SYSTEM_CUE_RULES : SPEAKER_STAGING_RULES}
 
 ${productNote}
 
@@ -2055,10 +2161,10 @@ ${videoPerformanceSpec(getVideoPromptStyle())}
       "visualPrompt": "<Write a visible English still-frame prompt. Specify objects from near to far, movement or stillness in water, wind, and clothing, light source, wardrobe, ground, and objects in hand. Mention the medium once. Avoid generic style paragraphs or blocking alone>",
       "videoPrompt": "${videoPromptJsonHint(getVideoPromptStyle())}",
       "audioDescription": "<Audible scene sounds, separated by commas>",
-      "voiceover": "<Character name: 1–4 consecutive short original lines. Prefer 2–4, or leave empty if silent>",
+      "voiceover": "<${cut ? 'One original speaker turn with the speaker name, or empty if silent' : 'Character name: 1–4 consecutive short original lines. Prefer 2–4, or leave empty if silent'}>",
       "audioMode": "h3-dialogue|h3-voiceover|tts|none",
       "speakerHint": "<Voice quality, emotion, delivery, or empty if silent>",
-      "duration": <5-${shotDurationLimit(input)}>,
+      "duration": <${cut?.min ?? 5}-${shotDurationLimit(input)}>,
       "cameraMovement": "push|pull|pan|tilt|static|orbit",
       "subjectIds": ["sub_1"],
       "sceneId": "scn_1"
@@ -2071,7 +2177,7 @@ Reject visualPrompt if it only lists positions, omits physical surroundings, or 
 Reject videoPrompt if it omits any duration from zero to the end, lacks actions and speakers at actual beats, or fills equal time slots with generic language.
 ${hasUserStyle && !look.matched ? 'Use the custom visual style in place of the preset selected on the page.' : `${styleGuide.avoid}`}
 ${input.allowedShotDurations?.length ? storyboardDurationInstruction(input.allowedShotDurations) : ''}
-Use the video connection for on-screen dialogue by default. The audioMode key h3-dialogue represents embedded video dialogue. Describe speech in the configured dialogue language (${DIALOGUE_LANGUAGES[dialogueLanguage(input.dialogueLanguage)]}) and do not assume a different language. Divide the original words into meaningful paragraphs for voiceover and set audioMode=h3-dialogue. Avoid one line per shot. The current model accepts at most ${shotDurationLimit(input)} seconds per shot. For a shared place, person, intention, or continuous action, prefer one complete 7–${shotDurationLimit(input)}-second shot when it fits. Do not force two 5-second shots to fill a template. Cut only when focus, time, place, axis, or dramatic purpose changes. Reserve a single line for brief reactions or transitions and allow about four characters per second. Use "Character name: dialogue" in voiceover and specify the speaker and vocal quality in speakerHint.
+${cut ? 'Use the single-take cutting grammar above. Use speaker labels and preserve original dialogue in voiceover.' : `Use the video connection for on-screen dialogue by default. The audioMode key h3-dialogue represents embedded video dialogue. Describe speech in the configured dialogue language (${DIALOGUE_LANGUAGES[dialogueLanguage(input.dialogueLanguage)]}) and do not assume a different language. Divide the original words into meaningful paragraphs for voiceover and set audioMode=h3-dialogue. Avoid one line per shot. The current model accepts at most ${shotDurationLimit(input)} seconds per shot. For a shared place, person, intention, or continuous action, prefer one complete 7–${shotDurationLimit(input)}-second shot when it fits. Do not force two 5-second shots to fill a template. Cut only when focus, time, place, axis, or dramatic purpose changes. Reserve a single line for brief reactions or transitions and allow about four characters per second. Use "Character name: dialogue" in voiceover and specify the speaker and vocal quality in speakerHint.`}
 Follow action, spacing, and emotion when choosing framing. Use close framing when the expression matters and no surroundings are needed; use medium, two-person, or group framing for handoffs, arguments, exchanges, distance, environmental pressure, or group reactions. Do not force close-ups; name who speaks and others' reactions so mouths do not open together.
 Use h3-voiceover only for explicit off-screen narration, tts for requested dubbing in postproduction, and none for a silent empty shot. Create a separate subject for each ### under characters. If a form of address such as “older brother” refers to an existing character, record it in name, role, or description. Include every character in at least one shot, link them through subjectIds, and name them in visualPrompt and videoPrompt. Keep the father, older brother, and antagonist even if they never occupy the center of the frame. Create a character card for each and do not replace them in shots with a passerby or “a man.” Show a deceased character's keepsake, portrait, or flashback in at least one shot, and a living opponent's confrontation or visible pressure in at least one shot. Give every shot its own specific 3–8-character Korean title. Verify adjacent continuity and apply the narrative rules to major changes instead of jumping from a result to explanatory speech.
 Return valid JSON only.`
@@ -2109,6 +2215,8 @@ Return valid JSON only.`
     content: input.content,
     keywords: input.keywords,
     allowedShotDurations: input.allowedShotDurations,
+    cutProfile: input.cutProfile,
+    dialogueLanguage: input.dialogueLanguage,
     maxShotDuration: input.maxShotDuration
   })
 
@@ -2120,6 +2228,7 @@ Return valid JSON only.`
 
   parsed = await polishStoryboardOnce(parsed, input, model, onProgress)
   parsed = await ensureShotDuration(parsed, input, model, onProgress)
+  if (cut) parsed.shots = varyCoverageFraming(parsed.shots)
 
   log(
     `✓ 캐릭터 ${parsed.subjects?.length ?? 0}명, 장면 ${parsed.scenes?.length ?? 0}개, 스토리보드 샷 ${parsed.shots.length}개를 읽었어요.`
@@ -2306,6 +2415,7 @@ async function ensureShotDuration(
       break
     }
   }
+  if (input.cutProfile?.strategy === 'coverage') return current
   const fitted = fitShotsToDuration(current.shots, target, shotDurationLimit(input))
   if (!fitted) {
     const total = totalShotDuration(current.shots)
@@ -2320,9 +2430,97 @@ async function ensureShotDuration(
   return { ...current, shots: aligned }
 }
 
+async function restoreExtractedDialogue(result: StoryboardResult, input: StoryboardInput, model: string) {
+  const ledger = dialogueLedger(input.content, (result.subjects || []).map(subject => subject.name))
+  if (!ledger.length) return t('canvasRunner.dialogueCheckSkipped')
+  const { duplicateRows } = validateLedgerCoverage(result.shots, ledger)
+  for (const [index, duplicates] of duplicateRows) {
+    const shot = result.shots[index]
+    shot.voiceover = shot.voiceover.split(/\r?\n/).filter((_, row) => !duplicates.has(row)).join("\n").trim()
+    if (!shot.voiceover) shot.audioMode = "none"
+    shot.videoPrompt = shot.videoPrompt?.replace(/<d(?:\s[^>]*)?>[\s\S]*?<\/d>/gi, "")
+  }
+  const recovered: string[] = []
+  for (let attempt = 0; attempt <= 2; attempt++) {
+    const { missing, byShot } = validateLedgerCoverage(result.shots, ledger)
+    if (!missing.length) break
+    const gaps: Array<{ index: number; lines: DialogueLine[] }> = []
+    let gap: (typeof gaps)[number] | undefined
+    ledger.forEach((line, i) => {
+      if (!missing.includes(line.id)) {
+        gap = undefined
+        return
+      }
+      if (!gap) {
+        const next = ledger.slice(i + 1).find(row => byShot.has(row.id))
+        const previous = ledger.slice(0, i).reverse().find(row => byShot.has(row.id))
+        const index = next
+          ? byShot.get(next.id)!
+          : previous ? byShot.get(previous.id)! + 1 : 0
+        gap = { index, lines: [] }
+        gaps.push(gap)
+      }
+      gap.lines.push(line)
+    })
+    let rows: any[] = []
+    if (attempt < 2) {
+      try {
+        const reply = await callLLM({
+          model, temperature: 0.1, maxTokens: Math.max(1800, missing.length * 550), signal: input.signal,
+          messages: [
+            { role: 'system', content: `Create one insertable shot per missing source dialogue ID. Preserve the adjacent shots. Use one camera setup, appropriate duration, and a timed English motion prompt. Return JSON only: {"shots":[{"line":"${missing[0]}","title":"short title","shotSize":"CU","visualPrompt":"English still","videoPrompt":"English timed action","duration":5,"sceneName":"existing location","audioMode":"h3-dialogue|h3-voiceover|tts"}]}. Do not write dialogue text. ${input.allowedShotDurations?.join(', ') || ''}` },
+            { role: 'user', content: JSON.stringify(gaps.map(({ index, lines }) => ({
+              lines,
+              before: result.shots[index - 1]?.title,
+              after: result.shots[index]?.title,
+              source: input.content.split(/\r?\n/).slice(Math.max(0, lines[0].sourceIndex - 2), lines.at(-1)!.sourceIndex + 3).join('\n')
+            }))) }
+          ]
+        })
+        const parsed = parseJsonRobust(reply.content)
+        if (Array.isArray(parsed?.shots)) rows = parsed.shots
+      } catch (error) {
+        if (input.signal?.aborted || isAbortError(error)) throw error
+      }
+    }
+    for (const { index, lines } of gaps.slice().reverse()) {
+      const nearby = result.shots[index - 1] || result.shots[index]
+      const inserted = lines.flatMap(line => {
+        const row = rows.find(item => item?.line === line.id ||
+          (Array.isArray(item?.lines) && item.lines.length === 1 && item.lines[0] === line.id))
+        if (attempt < 2 && (!row?.visualPrompt || !row?.videoPrompt || !Number.isFinite(Number(row.duration)))) return []
+        const fallback = attempt === 2
+        if (fallback) recovered.push(line.id)
+        return normalizeStoryboard({
+          subjects: result.subjects,
+          scenes: result.scenes,
+          shots: [{
+            ...(fallback ? {
+              title: `${t('canvasRunner.dialogueRecoveryTitle')} · ${line.id}`,
+              shotSize: 'CU',
+              visualPrompt: `Close-up on ${line.speaker} in the established location. Match the preceding lighting and wardrobe.`,
+              duration: input.cutProfile?.min || input.allowedShotDurations?.[0] || MIN_SHOT_SEC,
+              audioMode: 'tts',
+              status: 'needs-review'
+            } : row),
+            sceneId: nearby?.sceneId,
+            subjectNames: [line.speaker],
+            voiceover: `${line.speaker}: ${line.text}`
+          }]
+        }, input).shots
+      })
+      result.shots.splice(index, 0, ...inserted)
+    }
+  }
+  if (recovered.length) {
+    const ids = ledger.filter(line => recovered.includes(line.id)).map(line => line.id)
+    return t('canvasRunner.dialogueRecovered', { count: ids.length, ids: ids.join(uiPunctuation.listSeparator) })
+  }
+}
+
 export function storyboardQualityIssues(
   result: StoryboardResult,
-  input: Pick<StoryboardInput, 'content' | 'topic' | 'targetDurationSec' | 'maxShotDuration'>
+  input: Pick<StoryboardInput, 'content' | 'topic' | 'targetDurationSec' | 'maxShotDuration' | 'cutProfile'>
 ): string[] {
   const issues: string[] = []
   const compact = (value: string) => value.replace(/\s+/g, '')
@@ -2339,8 +2537,9 @@ export function storyboardQualityIssues(
   issues.push(...dialogueVerbatimIssues(input.content || '', result.shots, (result.subjects || []).map((subject) => subject.name)))
   if (!result.shots.length) issues.push('Critical: No storyboard shots were generated.')
   const targetSec = Number(input.targetDurationSec) || extractTargetDurationSec(input.topic, input.content)
+  const sequence = input.cutProfile?.strategy !== 'coverage'
   const shotCap = shotBudgetFromDuration(targetSec, input.maxShotDuration) || 12
-  if (result.shots.length > shotCap) {
+  if (sequence && result.shots.length > shotCap) {
     issues.push(
       `${targetSec ? 'Critical: ' : ''}The storyboard has ${result.shots.length} shots, exceeding the limit of ${shotCap}${targetSec ? ` for ${targetSec} seconds` : ''}. Reduce the shot count for short-form pacing.`
     )
@@ -2376,7 +2575,7 @@ export function storyboardQualityIssues(
   const durationIssue = durationWindowIssue(totalDuration, targetDuration)
   if (durationIssue) issues.push(durationIssue)
   if (!result.h3Aesthetic || result.h3Aesthetic.length < 35) {
-    issues.push('Provide an English aesthetic description suitable for H3.')
+    issues.push(sequence ? 'Provide an English aesthetic description suitable for H3.' : 'Provide an English aesthetic description covering lighting, materials, and camera style.')
   }
   const people = (result.subjects ?? []).filter((s) => s.kind !== 'other')
   const voicedShots = result.shots.filter((shot) => (shot.voiceover || '').trim())
@@ -2386,7 +2585,7 @@ export function storyboardQualityIssues(
     return Boolean(match && (match[2].trim() || /^[「“『]/.test(lines.slice(index + 1).find(l => l.trim())?.trim() || '')) &&
       !/^(?:场景|场次|人物|地点|时间|画面|动作|音效|环境|剧情|背景|标题|风格|时长|镜头|道具|备注|旁白说明|类型|目标|关键词)$/.test(label))
   })
-  if (sourceHasDialogue) {
+  if (sequence && sourceHasDialogue) {
     for (let i = 1; i < result.shots.length; i++) {
       const [a, b] = [result.shots[i - 1], result.shots[i]]
       if (!a.voiceover?.trim() && !b.voiceover?.trim() && a.duration >= 8 && b.duration >= 8) {
@@ -2394,10 +2593,10 @@ export function storyboardQualityIssues(
       }
     }
   }
-  if (sourceHasDialogue && result.shots.length >= 3 && voicedShots.length < Math.ceil(result.shots.length * 0.7)) {
+  if (sequence && sourceHasDialogue && result.shots.length >= 3 && voicedShots.length < Math.ceil(result.shots.length * 0.7)) {
     issues.push('대사가 없는 샷이 많아요. 빠진 대사가 있는지 확인하고 이어지는 동작과 대화를 한 샷에 담아 주세요.')
   }
-  if (sourceHasDialogue && result.shots.some((shot, index) => index > 0 && !shot.voiceover?.trim() && !result.shots[index - 1].voiceover?.trim())) {
+  if (sequence && sourceHasDialogue && result.shots.some((shot, index) => index > 0 && !shot.voiceover?.trim() && !result.shots[index - 1].voiceover?.trim())) {
     issues.push('대사가 없는 샷이 이어져요. 앞뒤의 대사 샷과 합칠 수 있는지 확인하고 대본 원문을 보존하세요.')
   }
   const compactShot = (text: string) => text.replace(/\s|[，。！？、,.!?；;：:]/g, '').toLowerCase()
@@ -2414,7 +2613,7 @@ export function storyboardQualityIssues(
   }
   const looksLikeAd = AD_COPY.test(`${input.topic || ''}\n${input.content || ''}`)
   if (
-    !looksLikeAd &&
+    sequence && !looksLikeAd &&
     people.length >= 2 &&
     result.shots.length >= 4 &&
     voicedShots.length < Math.max(3, Math.ceil(result.shots.length * 0.35))
@@ -2428,7 +2627,7 @@ export function storyboardQualityIssues(
     issues.push('Restore on-screen dialogue instead of narration by an older version of a character. Let the visible characters speak and do not summarize the backstory in narration.')
   }
   if (
-    totalDuration >= 25 &&
+    sequence && totalDuration >= 25 &&
     voicedShots.length >= 3 &&
     voicedShots.every((shot) => spokenSentenceCount(shot.voiceover) <= 1)
   ) {
@@ -2543,6 +2742,7 @@ function extractSceneRows(raw: any): any[] {
 
 function shotTitle(raw: any, index: number): string {
   const explicit = String(raw?.title ?? raw?.shotTitle ?? raw?.name ?? '').trim()
+  if (explicit && raw?.status === 'needs-review') return explicit
   if (explicit && !/^(?:镜头|샷)\s*\d*$/.test(explicit)) return explicit.slice(0, 12)
 
   const source = String(raw?.purpose ?? raw?.visualPrompt ?? raw?.videoPrompt ?? '')
@@ -2625,6 +2825,8 @@ export function normalizeStoryboard(
     keywords?: string[]
     maxShotDuration?: number
     allowedShotDurations?: number[]
+    cutProfile?: VideoCutProfile
+    dialogueLanguage?: DialogueLanguage
   } | VisualStyle = 'cinematic'
 ): StoryboardResult {
   const options =
@@ -2826,12 +3028,17 @@ export function normalizeStoryboard(
       blocking,
       eyeline,
       continuity,
-      propFocus
+      propFocus,
+      ...(options.cutProfile?.strategy === 'coverage' && s?.angle ? { angle: optStr(s.angle) } : {}),
+      ...(s?.status === 'needs-review' ? { status: 'needs-review' as const } : {})
     }
   })
 
   const durations = options.allowedShotDurations
-  const boundedShots = durations?.length ? shots.flatMap((shot) => splitStoryboardDuration(shot, durations)) : shots
+  const cut = options.cutProfile
+  const boundedShots = cut?.strategy === 'coverage'
+    ? shots.flatMap(shot => splitShotByCoverage(shot, cut, options.dialogueLanguage))
+    : durations?.length ? shots.flatMap(shot => splitStoryboardDuration(shot, durations)) : shots
   const boundShots = bindCastIntoShots(boundedShots, subjects)
   // 대사의 화자에 해당하는 캐릭터 카드에서 voicePrompt를 가져온다.
   // 영상 생성과 후반 더빙에 동일한 값을 전달한다.
@@ -2963,6 +3170,7 @@ export async function generateStoryboard(
           ? '✓ 현재 추출 단계를 완료하고 저장했습니다.'
           : `✓ ${result.shots.length}개의 편집 가능한 스토리보드 샷`
       )
+      if (result.dialogueNotice) onProgress?.(result.dialogueNotice)
       return { result, source: 'real', model }
     } catch (e: any) {
       const msg = e?.message ?? String(e)
@@ -2983,6 +3191,8 @@ export async function generateStoryboard(
       content: resolved.content,
       keywords: resolved.keywords,
       allowedShotDurations: resolved.allowedShotDurations,
+      cutProfile: resolved.cutProfile,
+      dialogueLanguage: resolved.dialogueLanguage,
       maxShotDuration: resolved.maxShotDuration
     }
   )
@@ -3013,11 +3223,12 @@ export function storyboardToShots(
     sceneId: s.sceneId,
     purpose: s.purpose,
     shotSize: s.shotSize,
+    ...(s.angle ? { angle: s.angle } : {}),
     blocking: s.blocking,
     eyeline: s.eyeline,
     continuity: s.continuity,
     propFocus: s.propFocus,
-    status: 'draft'
+    status: s.status || 'draft'
   }))
 }
 
