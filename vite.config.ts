@@ -5,7 +5,7 @@ import path from 'node:path'
 import electron from 'vite-plugin-electron/simple'
 
 /** Packaged builds must not inline this machine's .env keys or endpoints. */
-const packEnvDir = path.join(__dirname, 'scripts/pack-env')
+const packEnvDir = path.join(import.meta.dirname, 'scripts/pack-env')
 
 function stripMachineEnvOnPack(): Plugin {
   return {
@@ -22,7 +22,7 @@ function stripMachineEnvOnPack(): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => ({
   base: './',
-  envDir: command === 'build' ? packEnvDir : __dirname,
+  envDir: command === 'build' ? packEnvDir : import.meta.dirname,
   build: {
     sourcemap: false
   },
@@ -36,7 +36,10 @@ export default defineConfig(({ command }) => ({
           const profile = process.env.DRAMA_FLOW_DEV_USER_DATA_DIR
           const args = ['.', '--no-sandbox']
           if (profile) args.push(`--user-data-dir=${profile}`)
-          if (process.env.DRAMA_FLOW_STARTUP_CHECK === '1') args.push('--remote-debugging-port=0')
+          if (process.env.DRAMA_FLOW_STARTUP_CHECK === '1') {
+            args.push('--remote-debugging-port=0')
+            if (profile && process.platform === 'darwin') args.push('--use-mock-keychain')
+          }
           return startup(args)
         },
         vite: {
@@ -50,7 +53,7 @@ export default defineConfig(({ command }) => ({
         }
       },
       preload: {
-        input: path.join(__dirname, 'electron/preload.ts'),
+        input: path.join(import.meta.dirname, 'electron/preload.ts'),
         vite: {
           build: {
             rolldownOptions: {
