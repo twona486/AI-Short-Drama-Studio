@@ -118,5 +118,13 @@
     "vite": "^8.4.0",
     "vite-plugin-electron": "^1.2.0",
     "vue-tsc": "^3.3.14"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "minimatch@10": "^11.0.9"
+    },
+    "@electron/universal": {
+      "minimatch@9": "^11.0.9"
+    }
   }
 }
