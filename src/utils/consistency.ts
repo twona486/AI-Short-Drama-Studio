@@ -58,7 +58,7 @@ export function shotCastText(shot: Pick<Shot, 'title' | 'visualPrompt' | 'videoP
 /** ID나 이름으로 이 샷에 출연하는 캐릭터를 찾고, 본문에만 있는 캐릭터도 추가한다. */
 /** 이 샷의 본문에 명시된 반복 소품만 참조에 포함한다. */
 export function propsForShot(shot: Shot, project: Project): StoryProp[] {
-  const text = [shot.title, shot.visualPrompt, shot.videoPrompt, shot.propFocus, shot.blocking, shot.purpose]
+  const text = [shot.title, shot.visualPrompt, shot.videoPrompt, shot.propFocus, shot.propState, shot.blocking, shot.purpose]
     .map((item) => String(item ?? ''))
     .join('\n')
   return (project.props ?? []).filter((item) => item.name && text.includes(item.name))
@@ -237,9 +237,11 @@ export function collectShotKeyframeRefIds(shot: Shot, project: Project): ShotRef
 export function openingFrameCast(shot: Shot, project: Project): Subject[] {
   const subjects = project.subjects ?? []
   const assigned = new Set((shot.subjectIds ?? []).map(token => matchSubject(token, subjects)?.id))
-  const explicit = subjects.filter(subject => assigned.has(subject.id))
-  if (explicit.length) return explicit
-  const inferred = new Set(boundSubjectIds(shot, subjects))
+  const foreground = new Set(inferSubjectsFromText(shot.foreground || "", subjects).map(subject => subject.id))
+  if (assigned.size && subjects.some(subject => assigned.has(subject.id))) {
+    return subjects.filter(subject => assigned.has(subject.id) || foreground.has(subject.id))
+  }
+  const inferred = new Set([...boundSubjectIds(shot, subjects), ...foreground])
   const speakerMatch = (shot.voiceover || "").match(/^([^：:\n]{1,12})[：:]/)
   const speaker = speakerMatch && matchSubject(speakerMatch[1], subjects)
   if (speaker) inferred.add(speaker.id)
@@ -529,6 +531,8 @@ export function shotRefOwner(
 ): { kind: ShotRefOwnerKind; name: string } {
   const sub = (project.subjects ?? []).find((item) => item.designSheetAssetId === id)
   if (sub) return { kind: 'character', name: sub.name }
+  const reverse = (project.scenes ?? []).find((item) => item.reversePlateAssetId === id)
+  if (reverse) return { kind: 'scene', name: `${reverse.name} (reverse view)` }
   const scene = (project.scenes ?? []).find(
     (item) => item.plateAssetId === id || item.propSheetAssetId === id
   )

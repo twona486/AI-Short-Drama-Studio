@@ -17,8 +17,34 @@ const { dialogueLedger, validateLedgerCoverage, dialogueVerbatimIssues } =
 const { splitShotByCoverage, varyCoverageFraming } = await vite.ssrLoadModule('/src/services/ai/storyboardDuration.ts')
 const { videoDurationCapability } = await vite.ssrLoadModule('/src/services/ai/capabilities/video.ts')
 const { cutProfile } = videoDurationCapability({ profile: { provider: 'ltx-desktop' }, resolution: '540p' })
+const { normalizeStoryboard, storyboardToShots } = await vite.ssrLoadModule('/src/services/ai/storyboard.ts')
 
 const redBridge = JSON.parse(readFileSync(new URL('./fixtures/red-bridge-dialogue.json', import.meta.url), 'utf8'))
+
+test('커버리지의 대화 연출 필드를 샷에 보존하고 H3 시퀀스 샷에는 추가하지 않습니다', () => {
+  const direction = {
+    screenSide: 'Haru left, Nagi right',
+    foreground: 'Haru at the left edge',
+    cameraSide: 'reverse',
+    propState: 'Nagi holds the bracelet'
+  }
+  const raw = {
+    subjects: [{ name: 'Nagi' }, { name: 'Haru' }],
+    shots: [{
+      title: '대화', duration: 3, shotSize: 'over-the-shoulder', visualPrompt: 'Nagi turns toward Haru.',
+      blocking: 'Nagi at the railing', eyeline: 'Nagi looks at Haru', subjectNames: ['Nagi', 'Haru'],
+      ...direction
+    }]
+  }
+  const [coverage] = storyboardToShots(normalizeStoryboard(raw, { cutProfile }))
+  for (const [key, value] of Object.entries(direction)) assert.equal(coverage[key], value)
+  assert.equal(coverage.blocking, raw.shots[0].blocking)
+  assert.equal(coverage.eyeline, raw.shots[0].eyeline)
+  assert.doesNotMatch(coverage.visualPrompt, /Include only this cast/)
+  const [sequence] = storyboardToShots(normalizeStoryboard(raw, {}))
+  for (const key of Object.keys(direction)) assert.equal(sequence[key], undefined)
+  assert.match(sequence.visualPrompt, /Include only this cast/)
+})
 
 test('붉은 다리 대사 19줄에 번호를 매기고 기존 추출에서 누락된 대사를 찾습니다', () => {
   const names = ['나기', '하루', '여우 소녀']

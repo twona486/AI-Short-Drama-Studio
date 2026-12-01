@@ -756,6 +756,8 @@ interface ShotWorkBatch {
   previousHint?: string
   nextHint?: string
   ledger?: DialogueLine[]
+  priorSceneContext?: string
+  dialogueAxis?: string
 }
 
 function splitLongStoryBeat(text: string, maxChars: number): string[] {
@@ -944,10 +946,18 @@ function buildShotWorkBatches(play: string, targetBatches?: number): ShotWorkBat
 function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   const source = play.split(/\r?\n/)
   const ledger = dialogueLedger(play, names)
+  const speakersByScene = new Map<string | undefined, Map<string, number>>()
+  for (const line of ledger) {
+    const speakers = speakersByScene.get(line.scene) ?? new Map<string, number>()
+    speakers.set(line.speaker, (speakers.get(line.speaker) ?? 0) + 1)
+    speakersByScene.set(line.scene, speakers)
+  }
+  const sceneHeading = /^#+\s*(?:\d|장면|场景|scene)/i
   const batches: ShotWorkBatch[] = []
   let start = 0
   let count = 0
   let size = 0
+  let sceneStart = 0
   const linesByStart = new Map(ledger.map(line => [line.sourceIndex, line]))
   const continuation = new Set(ledger.flatMap(line =>
     source.slice(line.sourceIndex + 1, (line.endIndex ?? line.sourceIndex) + 1)
@@ -955,11 +965,18 @@ function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   ))
   const flush = (end: number) => {
     const excerpt = source.slice(start, end).join('\n').trim()
+    const lines = ledger.filter(line => line.sourceIndex >= start && line.sourceIndex < end)
+    const scene = lines[0]?.scene
+    const speakers = speakersByScene.get(scene)
+    const pair = speakers && [...speakers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([name]) => name)
+    const [left, right] = names.filter(name => pair?.includes(name))
     if (excerpt) batches.push({
       index: batches.length,
-      label: ledger.find(line => line.sourceIndex >= start && line.sourceIndex < end)?.scene || '대본 장면',
+      label: scene || '대본 장면',
       excerpt,
-      ledger: ledger.filter(line => line.sourceIndex >= start && line.sourceIndex < end)
+      ledger: lines,
+      priorSceneContext: source.slice(sceneStart, start).join('\n').trim().slice(-4000),
+      dialogueAxis: left && right ? `${left} is screen left (forward background when in focus). ${right} is screen right (reverse background when in focus).` : undefined
     })
     start = end
     count = 0
@@ -967,9 +984,10 @@ function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   }
   source.forEach((line, index) => {
     if (!continuation.has(index) && (
-      (count > 0 && /^#+\s*(?:\d|장면|场景|scene)/i.test(line)) ||
+      (count > 0 && sceneHeading.test(line)) ||
       (size >= SHORT_PLAY_MAX_CHARS || count >= 10) && Boolean(line.trim())
     )) flush(index)
+    if (sceneHeading.test(line)) sceneStart = index
     if (linesByStart.has(index)) count++
     size += line.length + 1
   })
@@ -985,7 +1003,7 @@ function coverageBatchMessages(input: StoryboardInput, profile: VideoCutProfile,
   subjectNames: string[], sceneNames: string[], directives: string, estimate: number): LLMMessage[] {
   const ledger = batch.ledger || []
   const dialogue = ledger.length
-    ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once.'
+    ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once and the labeled speaker matches the acting and mouth movement in that shot. Stage actions that occur before the first line as silent coverage or inside the shot where that speaker delivers the line. Never shift dialogue to a neighboring shot just to cover an action.'
     : 'Copy original dialogue or narration verbatim into voiceover, including any explicit speaker labels.'
   return [
     {
@@ -998,13 +1016,16 @@ ${dialogue}
 Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","foreground":"named partner and edge occupied by their soft shoulder or back of head, or empty","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
       content: `Established cast: ${subjectNames.join('、')}
 Established locations: ${sceneNames.join('、')}
 Film-wide continuity constraints: ${directives}
+Shared dialogue axis for this scene: ${batch.dialogueAxis || 'Use the screenplay staging.'} Keep these assignments across excerpts unless the script explicitly motivates a reversal. Apply them consistently in the foreground, eyeline, framing and visual prompt.
+Earlier action in this scene (continuity of location, positions and prop ownership only, never repeat it):
+${batch.priorSceneContext || ''}
 Previous excerpt ending for continuity only: ${batch.previousHint || ''}
 Next excerpt opening for continuity only: ${batch.nextHint || ''}
 Dialogue ledger:
@@ -3040,7 +3061,7 @@ export function normalizeStoryboard(
         angle: optStr(s?.angle),
         screenSide: optStr(s?.screenSide),
         propState: optStr(s?.propState),
-        foreground: optStr(s?.foreground),
+        foreground: /^(?:empty|none|없음|无)$/i.test(optStr(s?.foreground) || '') ? undefined : optStr(s?.foreground),
         cameraSide: s?.cameraSide === 'reverse' || s?.cameraSide === 'forward' ? s.cameraSide : undefined
       } : {}),
       ...(s?.status === 'needs-review' ? { status: 'needs-review' as const } : {})
