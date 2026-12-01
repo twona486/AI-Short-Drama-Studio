@@ -103,7 +103,11 @@
 - 로컬 영상, 음악, 자막과 텍스트를 가져오거나 프로젝트에서 생성한 소재를 바로 사용할 수 있습니다.
 - 클립 순서 변경, 앞뒤 자르기, 속도, 음량, 전환 효과, 음악 트랙, 자막과 텍스트 트랙을 지원합니다.
 - 장면의 원음을 유지하거나 제거한 후 대사, 환경음, 배경음악과 합성할 수 있습니다.
-- FFmpeg.wasm을 사용하여 로컬 기기에서 영상 연결, 믹싱, 자막 입히기와 내보내기를 수행합니다.
+- 데스크톱에서는 설치된 네이티브 FFmpeg로 영상을 내보내요. 웹과 네이티브 FFmpeg를 사용할 수 없는 데스크톱에서는 FFmpeg.wasm을 사용해요.
+
+긴 영상을 데스크톱에서 내보내려면 H.264(`libx264`), AAC, VP9(`libvpx-vp9`), Opus(`libopus`) 인코더가 포함된 FFmpeg를 설치해 주세요. macOS는 사용 중인 칩에 맞는 빌드(Apple Silicon arm64 또는 Intel x64)를, Windows는 시스템에서 실행 가능한 빌드를 사용해 주세요. 앱은 `PATH`와 macOS의 일반적인 Homebrew·MacPorts 경로, Windows의 `Program Files\FFmpeg\bin`을 확인해요. `PATH`를 변경했다면 앱을 다시 시작해 주세요. [FFmpeg 다운로드](https://ffmpeg.org/download.html)
+
+데스크톱 설치 파일은 별도의 FFmpeg 실행 파일을 포함하지 않아요. 시스템에 설치된 빌드를 사용하면 아키텍처별 실행 파일과 코덱의 라이선스 및 소스 배포를 앱 릴리스와 별개로 관리할 수 있어요. 네이티브 내보내기의 중간 파일은 운영체제의 임시 폴더에 저장돼요.
 
 ## 세 단계로 시작하기
 
@@ -197,7 +201,7 @@ npm run build
 
 ## 기술 스택
 
-Vue 3 · TypeScript · Pinia · Vue Flow · Electron · FFmpeg.wasm
+Vue 3 · TypeScript · Pinia · Vue Flow · Electron · FFmpeg · FFmpeg.wasm
 
 ```text
 src/

@@ -2452,6 +2452,9 @@ export default {
     "textToImage": "文生图"
   },
   "ffmpegExport": {
+    "cancel": "取消",
+    "cancelled": "已取消导出视频。",
+    "wasmFallback": "本机 FFmpeg 不可用，正在使用浏览器方式导出。",
     "captionPngFailed": "字幕 PNG 生成失败",
     "prepare": "准备素材...",
     "joinClips": "拼接片段...",

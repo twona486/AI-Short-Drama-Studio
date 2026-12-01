@@ -10,7 +10,8 @@
  */
 
 import { t } from "@/i18n"
-import { createFFmpeg, getFFmpeg, writeFile, readFile, toBlob, clearFS } from './client'
+import { createFFmpeg, writeFile, readFile, toBlob } from './client'
+import { startNativeExport, type ExportFFmpeg } from './nativeExport'
 import { renderCaptionPng, type SubtitleCue } from './subtitle'
 import { finishClip, type RealEsrganExport } from './realEsrgan'
 import { isBelow720p } from './realEsrganOptions'
@@ -48,7 +49,9 @@ export interface ExportInput {
   sourceAudioMap?: Map<string, boolean>
   format?: 'mp4' | 'webm'
   finishing?: RealEsrganExport
+  signal?: AbortSignal
   onProgress?: (msg: string) => void
+  onPercent?: (percent: number) => void
 }
 
 const log = (msg: string) =>
@@ -73,6 +76,8 @@ function even(n: number): number {
 }
 
 export async function exportVideo(input: ExportInput): Promise<Blob> {
+  const signal = input.signal ?? input.finishing?.signal
+  signal?.throwIfAborted()
   const enabled = input.timeline.filter((clip) => clip.enabled)
   const mediaForClip = (clip: TimelineClip) => input.mediaMap.get(clip.id) ?? input.mediaMap.get(clip.shotId)
   const videos = enabled.filter((clip) => mediaForClip(clip)?.kind === 'video')
@@ -91,32 +96,34 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
     signal.throwIfAborted()
   }
 
-  const finishingSignal = input.finishing?.signal
-  const ffmpeg = finishingSignal
-    ? await createFFmpeg(undefined, finishingSignal)
-    : await getFFmpeg(input.onProgress)
-  const terminate = () => ffmpeg.terminate()
-  finishingSignal?.addEventListener('abort', terminate, { once: true })
+  const native = await startNativeExport(signal)
+  const ffmpeg: ExportFFmpeg = native ?? await createWasmExport(input.onProgress, signal)
+  const outputBlob = async (name: string, mime: string) => {
+    const blob = ffmpeg.readBlob
+      ? await ffmpeg.readBlob(name, mime)
+      : toBlob(await readFile(ffmpeg, name), mime)
+    signal?.throwIfAborted()
+    return blob
+  }
   const format = input.format ?? 'mp4'
   const mimeType = `video/${format}`
   const width = even(input.width)
   const height = even(input.height)
 
   const recentLog: string[] = []
-  const logHandler = ({ message }: { message: string }) => {
+  const stopLog = ffmpeg.watchLog((message) => {
     recentLog.push(message)
     if (recentLog.length > 40) recentLog.shift()
-  }
-  ffmpeg.on('log', logHandler)
+  })
 
   try {
-    finishingSignal?.throwIfAborted()
-    await clearFS(ffmpeg)
+    signal?.throwIfAborted()
     log(`Export started: ${format.toUpperCase()} ${width}×${height}@${input.fps}fps`)
     input.onProgress?.(t('ffmpegExport.prepare'))
 
     const totalDur = enabled.reduce((s, c) => s + Math.max(0.1, c.duration), 0)
-    await writeFile(ffmpeg, 'silence.wav', makeSilentWav(Math.max(totalDur, 8) + 2))
+    const maxClipDuration = enabled.reduce((max, clip) => Math.max(max, clip.duration), 8)
+    await writeFile(ffmpeg, 'silence.wav', makeSilentWav(maxClipDuration + 2))
 
     let finishedVideos = 0
     let cursor = 0
@@ -124,7 +131,8 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
     const cues: SubtitleCue[] = []
 
     for (let i = 0; i < enabled.length; i++) {
-      input.finishing?.signal.throwIfAborted()
+      signal?.throwIfAborted()
+      input.onPercent?.(80 * i / enabled.length)
       const clip = enabled[i]
       const media = mediaForClip(clip)
       if (!media) {
@@ -143,7 +151,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       const duration = Math.max(0.1, clip.duration)
       const sourceIn = Math.max(0, clip.sourceIn || 0)
       const speed = clip.speed && clip.speed > 0 ? clip.speed : 1
-      const mediaSize = media.kind === 'video' && speed === 1
+      const mediaSize = !native && media.kind === 'video' && speed === 1 && sourceIn === 0
         ? await probeMedia(media.blob).catch(() => undefined)
         : undefined
       const copyVideo = !input.finishing && mediaSize?.width === width && mediaSize.height === height
@@ -223,6 +231,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
           outName = mixedName
           log(`[${i}] ✓ Mixed narration${keepAmbient ? ' (with ambient audio)' : ''}`)
         } catch (e) {
+          signal?.throwIfAborted()
           log(`[${i}] Narration mix failed; keeping source audio: ${errorMessage(e)}`)
         }
       }
@@ -238,6 +247,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
           clip.transitionDuration,
           duration
         )
+        await ffmpeg.deleteFile(outName)
         concatName = fadeName
       }
       concatLines.push(`file '${concatName}'`)
@@ -257,7 +267,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       cursor += duration
     }
 
-    input.finishing?.signal.throwIfAborted()
+    signal?.throwIfAborted()
     if (concatLines.length === 0) {
       throw new Error('타임라인에 내보낼 자료가 없습니다.')
     }
@@ -266,10 +276,12 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
     await writeFile(ffmpeg, 'list.txt', concatLines.join('\n'))
 
     const concatName = 'concated.mp4'
+    input.onPercent?.(80)
     input.onProgress?.(t('ffmpegExport.joinClips'))
     await concatClips(ffmpeg, concatName)
     log(`✓ Concatenated → ${concatName}`)
 
+    input.onPercent?.(85)
     let finalName = concatName
     const captionCues: Array<SubtitleCue & { style?: Partial<CaptionStyle> }> = (
       input.captionCues ?? cues
@@ -297,6 +309,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       input.onProgress?.(t('ffmpegExport.noCaptions'))
     }
 
+    input.onPercent?.(90)
     if (input.bgm) {
       const bgmName = 'bgm.' + guessExt(input.bgm.type, 'audio')
       await writeFile(ffmpeg, bgmName, input.bgm)
@@ -344,6 +357,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       finalName = withBGM
     }
 
+    input.onPercent?.(95)
     const outName = `final.${format}`
     if (finalName !== outName) {
       input.onProgress?.(t('ffmpegExport.finalFormat', { format: format }))
@@ -366,42 +380,55 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
             t('ffmpegExport.convertFormat', { format: format })
           )
         } catch {
+          signal?.throwIfAborted()
           log(t('ffmpegExport.webmFallback'))
           await safeExec(
             ffmpeg,
             ['-i', finalName, '-c', 'copy', '-y', 'final.mp4'],
             t('ffmpegExport.convertMp4')
           )
-          const data = await readFile(ffmpeg, 'final.mp4')
-          return toBlob(data, 'video/mp4')
+          return await outputBlob('final.mp4', 'video/mp4')
         }
       } else {
         await safeExec(ffmpeg, ['-i', finalName, '-c', 'copy', '-y', outName], t('ffmpegExport.mux'))
       }
     }
 
-    input.finishing?.signal.throwIfAborted()
-    const data = await readFile(ffmpeg, outName)
-    const blob = toBlob(data, mimeType)
+    signal?.throwIfAborted()
+    const blob = await outputBlob(outName, mimeType)
     log(`✓ Exported: ${(blob.size / 1024 / 1024).toFixed(2)} MB`)
     return blob
   } catch (e) {
-    input.finishing?.signal.throwIfAborted()
+    signal?.throwIfAborted()
     const ctx = `\n\n[Recent FFmpeg log]\n${recentLog.slice(-20).join('\n') || '(none)'}`
     throw wrapError(e, ctx)
   } finally {
-    ffmpeg.off('log', logHandler)
-    if (finishingSignal) {
-      finishingSignal.removeEventListener('abort', terminate)
-      terminate()
-    } else {
-      await clearFS(ffmpeg)
-    }
+    stopLog()
+    await ffmpeg.dispose()
   }
 }
 
+async function createWasmExport(logProgress: ExportInput['onProgress'], signal?: AbortSignal): Promise<ExportFFmpeg> {
+  if (window.desktop?.nativeExport) logProgress?.(t('ffmpegExport.wasmFallback'))
+  const ffmpeg = await createFFmpeg(logProgress, signal)
+  const terminate = () => ffmpeg.terminate()
+  signal?.addEventListener('abort', terminate, { once: true })
+  if (signal?.aborted) terminate()
+  return Object.assign(ffmpeg, {
+    watchLog(callback: (message: string) => void) {
+      const listener = ({ message }: { message: string }) => callback(message)
+      ffmpeg.on('log', listener)
+      return () => ffmpeg.off('log', listener)
+    },
+    dispose() {
+      signal?.removeEventListener('abort', terminate)
+      terminate()
+    }
+  })
+}
+
 async function burnCaptionsOverlay(
-  ffmpeg: Parameters<typeof writeFile>[0],
+  ffmpeg: ExportFFmpeg,
   videoName: string,
   cues: Array<SubtitleCue & { style?: Partial<CaptionStyle> }>,
   style: CaptionStyle,
@@ -563,7 +590,7 @@ async function execCode(
 }
 
 async function transcodeClip(
-  ffmpeg: Parameters<typeof writeFile>[0],
+  ffmpeg: ExportFFmpeg,
   opts: {
     kind: 'video' | 'image'
     inName: string
@@ -610,13 +637,13 @@ async function transcodeClip(
   }
 
   // 출력 크기가 이미 맞을 때만 영상 스트림을 복사한다.
-  if (opts.speed === 1 && (keepAmbient || volume > 0.01)) {
+  if (keepAmbient || volume > 0.01) {
     if (opts.copyVideo && await remuxNormalizeAudio(ffmpeg, inName, outName, duration, sourceIn, volume)) {
       log('  Copied video and resampled audio to AAC 44100 Hz stereo')
       return
     }
     try {
-      await encodeKeepAudio(ffmpeg, inName, outName, duration, sourceIn, videoFilter, volume)
+      await encodeKeepAudio(ffmpeg, inName, outName, duration, sourceIn, videoFilter, volume, opts.speed)
       return
     } catch (e) {
       if (isOom(e)) throw e
@@ -784,14 +811,16 @@ async function remuxVideoWithSilence(
 }
 
 async function encodeKeepAudio(
-  ffmpeg: Parameters<typeof writeFile>[0],
+  ffmpeg: ExportFFmpeg,
   inName: string,
   outName: string,
   duration: number,
   sourceIn: number,
   videoFilter: string,
-  volume: number
+  volume: number,
+  speed: number
 ) {
+  const tempo = speed === 1 ? '' : `${atempoChain(speed)},`
   const audioFilter = volume > 0.99 && volume < 1.01 ? 'anull' : `volume=${volume}`
   await safeExec(
     ffmpeg,
@@ -806,7 +835,7 @@ async function encodeKeepAudio(
       '-vf',
       videoFilter,
       '-af',
-      `${audioFilter},aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo`,
+      `${tempo}${audioFilter},aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo`,
       '-map',
       '0:v:0',
       '-map',
@@ -889,7 +918,7 @@ async function applyTransition(
 }
 
 async function mixVoiceover(
-  ffmpeg: Parameters<typeof writeFile>[0],
+  ffmpeg: ExportFFmpeg,
   videoName: string,
   outName: string,
   voBlob: Blob,

@@ -13,8 +13,10 @@ import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
 export async function generateFinalCut(
   onProgress?: (msg: string) => void,
-  options?: { aspect: AspectRatio; scale: number; replacePrevious: boolean; finishing?: RealEsrganExport }
+  options?: { aspect: AspectRatio; scale: number; replacePrevious: boolean; finishing?: RealEsrganExport; signal?: AbortSignal; onPercent?: (percent: number) => void }
 ) {
+  const signal = options?.signal ?? options?.finishing?.signal
+  signal?.throwIfAborted()
   const project = useProjectStore()
   const assets = useAssetsStore()
   const p = project.current
@@ -36,6 +38,7 @@ export async function generateFinalCut(
   const digitalHuman = isDigitalHumanSpeechProject(p)
   const mediaMap = new Map<string, { blob: Blob; kind: 'video' | 'image' }>()
   for (const clip of timeline) {
+    signal?.throwIfAborted()
     const shot = p.shots.find((s) => s.id === clip.shotId)
     const assetId = timelineClipAssetId(p, clip)
     if (!assetId) continue
@@ -49,7 +52,7 @@ export async function generateFinalCut(
   if (mediaMap.size === 0) throw new Error('사용 가능한 스토리보드 자료가 없습니다.')
 
   const finishing = options?.finishing
-  finishing?.signal.throwIfAborted()
+  signal?.throwIfAborted()
 
   let working = timeline
   if (digitalHuman && p.speechWorkflow?.options.removePauses !== false) {
@@ -139,19 +142,21 @@ export async function generateFinalCut(
     voiceoverAudioMap,
     format: 'mp4',
     finishing,
+    signal,
+    onPercent: options?.onPercent,
     onProgress
   })
 
-  finishing?.signal.throwIfAborted()
+  signal?.throwIfAborted()
   onProgress?.('영상을 저장하고 있어요…')
   const asset = await assets.add(blob, 'video', 'ai-generated', {
     filename: `final_${p.name || 'cut'}_${Date.now().toString(36)}.mp4`,
     prompt: `영상 · ${p.script?.topic || p.name || ''}`,
     projectId: p.id
   })
-  if (finishing?.signal.aborted) {
+  if (signal?.aborted) {
     await assets.remove(asset.id)
-    finishing.signal.throwIfAborted()
+    signal.throwIfAborted()
   }
   const previousFinalId = project.current?.finalVideoAssetId
   if (project.current?.id !== p.id) throw new Error(translate('ltx.projectChanged'))

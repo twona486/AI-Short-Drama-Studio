@@ -56,7 +56,7 @@ const exportScale = ref(1.5)
 const replaceExport = ref(false)
 const finishExport = ref(false)
 const canFinishExport = supportsEsrgan(window.desktop?.platform)
-const finishingController = ref<AbortController | null>(null)
+const exportController = ref<AbortController | null>(null)
 const exportSize = (scale: number) => finalExportSize(exportAspect.value || previewAspect.value, scale)
 
 const sourcePlayer = ref<HTMLVideoElement | null>(null)
@@ -104,7 +104,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  finishingController.value?.abort()
+  exportController.value?.abort()
   previewRequest++
   voicePlayer.value?.pause()
   if (previewingUrl.value) URL.revokeObjectURL(previewingUrl.value)
@@ -815,14 +815,17 @@ async function confirmMerge() {
   progressLabel.value = translate('editTimeline.combiningFinal')
   previewProgress.value = 0
   mergeProgress.value = translate('editTimeline.composing')
-  const controller = canFinishExport && finishExport.value ? new AbortController() : null
-  finishingController.value = controller
+  const controller = new AbortController()
+  const finishing = canFinishExport && finishExport.value
+  exportController.value = controller
   try {
-    await generateFinalCut(controller ? undefined : noteComposeProgress, {
+    await generateFinalCut((message) => { mergeProgress.value = message }, {
+      onPercent: (percent) => { if (!finishing) previewProgress.value = Math.round(percent) },
       aspect: exportAspect.value || previewAspect.value,
       scale: exportScale.value,
       replacePrevious: replaceExport.value,
-      finishing: controller ? {
+      signal: controller.signal,
+      finishing: finishing ? {
         signal: controller.signal,
         onProgress: (percent) => {
           progressLabel.value = translate(percent === 100 ? 'editTimeline.combiningFinal' : 'realEsrgan.progress')
@@ -839,10 +842,10 @@ async function confirmMerge() {
     previewProgress.value = 100
     showFinishedPreview(blob, translate('editTimeline.composeComplete'), `${safeName()}.mp4`)
   } catch (e: any) {
-    if (e?.name === 'AbortError') toast.info(translate('realEsrgan.cancelled'))
+    if (e?.name === 'AbortError') toast.info(translate('ffmpegExport.cancelled'))
     else toast.error(translate('edit.composeFailed', { p0: e?.message || String(e) }))
   } finally {
-    finishingController.value = null
+    exportController.value = null
     merging.value = false
     mergeProgress.value = ''
     previewProgress.value = null
@@ -937,7 +940,7 @@ function goBack() {
         <label v-if="canFinishExport" :title="$t('realEsrgan.hint')">
           <input v-model="finishExport" type="checkbox" :disabled="merging" /> {{ $t('realEsrgan.label') }}
         </label>
-        <button v-if="finishingController" type="button" @click="finishingController.abort()">{{ $t('realEsrgan.cancel') }}</button>
+        <button v-if="exportController" type="button" @click="exportController.abort()">{{ $t('ffmpegExport.cancel') }}</button>
         <button class="export-btn" type="button" :disabled="merging" @click="confirmMerge">{{ merging ? $t('edit.composing') : $t('smartSpeech.export') }}</button>
       </div>
     </div>
