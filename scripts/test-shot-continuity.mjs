@@ -10,9 +10,10 @@ const vite = await createServer({
 })
 after(() => vite.close())
 
-const { ltxShotPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
-const { collectOpeningFrameRefs, collectShotKeyframeRefIds } = await vite.ssrLoadModule("/src/utils/consistency.ts")
+const { ltxShotPrompt, ltxLipSyncPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
+const { collectOpeningFrameRefs, collectShotKeyframeRefIds, resolveOpeningRoles } = await vite.ssrLoadModule("/src/utils/consistency.ts")
 const { activeSceneMasterId, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
+const { defaultShotFramePrompts, shotFrameSendPrompt } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
   const prompt = ltxShotPrompt({
@@ -25,7 +26,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
       "Match stable appearance to each reference."
     ].join("\n")
   })
-  assert.match(prompt, /Locked-off camera/)
+  assert.match(prompt, /nearly still, with only subtle natural drift/)
   assert.match(prompt, /In 5 seconds/)
   assert.match(prompt, /Nagi takes one bite/)
   assert.match(prompt, /prop ownership/)
@@ -80,4 +81,121 @@ test("마스터 편집은 기존 참조 번호 대신 샷의 클로즈업과 앵
   assert.match(prompt, /Use the shot description to determine the opening pose/)
   assert.match(prompt, /Remove masks, held items and other temporary details inherited from Image 1/)
   assert.doesNotMatch(prompt, /old character reference/)
+})
+
+test("역방향 어깨너머 샷에는 역방향 배경과 전경 인물 참조를 보냅니다", () => {
+  const project = {
+    pipelineMode: "original",
+    subjects: ["Nagi", "Haru", "Kitsune"].map(name => ({ id: name, name, designSheetAssetId: name + "-sheet" })),
+    scenes: [{ id: "bridge", name: "Bridge", plateAssetId: "forward", reversePlateAssetId: "reverse" }]
+  }
+  const shot = { sceneId: "bridge", subjectIds: ["Nagi"], cameraSide: "reverse", foreground: "Haru at the left edge" }
+  const refs = collectOpeningFrameRefs(shot, project)
+  assert.deepEqual(refs.ids, ["reverse", "Nagi-sheet", "Haru-sheet"])
+  assert.match(refs.labels[0], /reverse scene anchor/)
+  assert.deepEqual(collectOpeningFrameRefs({ ...shot, cameraSide: "forward" }, project).ids,
+    ["forward", "Nagi-sheet", "Haru-sheet"])
+})
+
+test("대화 시작 프레임에 시선과 좌우, 전경 제한, 시작 소품 소유를 함께 전달합니다", () => {
+  const shot = {
+    shotSize: "over-the-shoulder",
+    cameraSide: "forward",
+    blocking: "Nagi faces Haru at arm's length",
+    eyeline: "Nagi looks at Haru",
+    screenSide: "Haru left, Nagi right",
+    foreground: "Haru's shoulder at the left edge",
+    propState: "Haru holds the mask, then gives it to Nagi",
+    visualPrompt: "Nagi waits."
+  }
+  const prompt = sceneMasterEditPrompt(shot, [], undefined, ["Nagi", "Haru"])
+  assert.match(prompt, /Nagi looks at Haru/)
+  assert.match(prompt, /forward scene reference/)
+  assert.match(prompt, /Haru left, Nagi right/)
+  assert.match(prompt, /softly blurred, cropped shoulder/)
+  assert.match(prompt, /Haru's shoulder at the left edge/)
+  assert.match(prompt, /opening owner.*Haru holds the mask/)
+  assert.doesNotMatch(prompt, /Show only this cast/)
+})
+
+test("LTX의 푸시인과 립싱크가 대화 시선을 유지하고 소품 전달을 허용합니다", () => {
+  const shot = {
+    duration: 5, cameraMovement: "push", audioMode: "none", cameraSide: "reverse",
+    eyeline: "Nagi looks at Haru",
+    propState: "Haru holds the mask until Nagi takes it",
+    videoPrompt: "Beat 1 (0–5s): Nagi takes the mask from Haru."
+  }
+  const prompt = ltxShotPrompt(shot)
+  assert.match(prompt, /one very slow, subtle push-in/)
+  assert.match(prompt, /show only this action: Nagi takes the mask/)
+  assert.match(prompt, /Haru holds the mask until Nagi takes it/)
+  assert.doesNotMatch(prompt, /Any worn accessory stays/)
+  const lipSync = ltxLipSyncPrompt("Nagi", false, shot)
+  assert.match(lipSync, /eyes away from the lens/)
+  assert.match(lipSync, /Nagi looks at Haru/)
+  assert.match(lipSync, /push-in/)
+})
+
+test("시작 소품 상태가 있으면 인물 참조의 소품 설명을 시작 지시에서 빼 줍니다", () => {
+  const project = {
+    pipelineMode: "original",
+    settings: { aspectRatio: "16:9" },
+    subjects: [{ id: "haru", name: "Haru", description: "White shirt with a fox mask.", designSheetAssetId: "haru-sheet" }],
+    shots: []
+  }
+  const shot = {
+    id: "shot", index: 0, title: "대화", subjectIds: ["haru"], visualPrompt: "Haru turns toward Nagi.",
+    cameraSide: "reverse", propFocus: "fox mask", propState: "The mask is out of frame"
+  }
+  const { start, end } = defaultShotFramePrompts(shot, project)
+  assert.match(start, /Cast in frame: Haru\./)
+  assert.doesNotMatch(start, /fox mask/)
+  assert.match(end, /White shirt with a fox mask/)
+})
+
+test("잘못 지정된 초점과 전경을 대사의 화자 및 상대 참조에 맞춰 시작 프롬프트로 보냅니다", () => {
+  const subjects = [
+    { id: "nagi", name: "Nagi", wardrobe: "white kimono", designSheetAssetId: "nagi-sheet" },
+    { id: "haru", name: "Haru", wardrobe: "white open-collar shirt and black trousers", designSheetAssetId: "haru-sheet" }
+  ]
+  const project = {
+    pipelineMode: "original", subjects, shots: [], settings: { aspectRatio: "16:9" },
+    scenes: [{ id: "bridge", name: "Bridge", reversePlateAssetId: "water" }]
+  }
+  const shot = {
+    id: "shot", index: 0, sceneId: "bridge", shotSize: "close-up", cameraSide: "reverse",
+    subjectIds: ["nagi", "haru"], voiceover: "Haru: Wait.", visualPrompt: "Put Nagi in sharp focus.",
+    openingRoles: { focusId: "nagi", foregroundId: "haru", leftId: "haru", rightId: "nagi" },
+    openingProps: [{ name: "fox mask", ownerId: "nagi", placement: "held out of frame" }],
+    propState: "Haru holds the mask."
+  }
+  const roles = resolveOpeningRoles(shot, subjects)
+  assert.equal(roles.conflict, true)
+  assert.equal(roles.focus.id, "haru")
+  assert.equal(roles.foreground.id, "nagi")
+  const { ids } = collectOpeningFrameRefs(shot, project)
+  assert.deepEqual(ids, ["water", "haru-sheet", "nagi-sheet"])
+  const prompt = shotFrameSendPrompt(shot, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(prompt, /Character A is Haru.*Image 2.*screen left.*sharp focus.*white open-collar shirt/)
+  assert.match(prompt, /Character B is Nagi.*Image 3.*screen right.*blurred foreground.*white kimono/)
+  assert.match(prompt, /fox mask: Character B, held out of frame/)
+  assert.match(prompt, /exactly 2 specified characters/)
+  assert.doesNotMatch(prompt, /Put Nagi in sharp focus|Haru holds the mask/)
+  const reaction = resolveOpeningRoles({
+    ...shot, openingRoles: { ...shot.openingRoles, reaction: true }
+  }, subjects)
+  assert.equal(reaction.conflict, false)
+  assert.equal(reaction.focus.id, "nagi")
+  const hidden = shotFrameSendPrompt({
+    ...shot, openingProps: [{ ...shot.openingProps[0], visible: false }]
+  }, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(hidden, /empty hands and no visible story props/)
+  assert.doesNotMatch(hidden, /fox mask/)
+  const wide = shotFrameSendPrompt({
+    ...shot, shotSize: "wide", voiceover: "", foreground: "", visualPrompt: "The bridge at dusk. A procession forms behind them.",
+    openingRoles: { leftId: "haru", rightId: "nagi" }
+  }, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(wide, /exactly 2 specified characters/)
+  assert.match(wide, /The bridge at dusk/)
+  assert.doesNotMatch(wide, /A procession forms/)
 })

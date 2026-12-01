@@ -58,7 +58,7 @@ export function shotCastText(shot: Pick<Shot, 'title' | 'visualPrompt' | 'videoP
 /** ID나 이름으로 이 샷에 출연하는 캐릭터를 찾고, 본문에만 있는 캐릭터도 추가한다. */
 /** 이 샷의 본문에 명시된 반복 소품만 참조에 포함한다. */
 export function propsForShot(shot: Shot, project: Project): StoryProp[] {
-  const text = [shot.title, shot.visualPrompt, shot.videoPrompt, shot.propFocus, shot.blocking, shot.purpose]
+  const text = [shot.title, shot.visualPrompt, shot.videoPrompt, shot.propFocus, shot.propState, shot.blocking, shot.purpose]
     .map((item) => String(item ?? ''))
     .join('\n')
   return (project.props ?? []).filter((item) => item.name && text.includes(item.name))
@@ -234,12 +234,48 @@ export function collectShotKeyframeRefIds(shot: Shot, project: Project): ShotRef
   return packShotRefs(shot, project, { includeBoard: false, includeProps: true, max: 8 })
 }
 
+export function resolveOpeningRoles(shot: Pick<Shot, 'openingRoles' | 'openingProps' | 'cameraSide' | 'screenSide' | 'foreground' | 'voiceover' | 'audioMode' | 'shotSize'>, subjects: Subject[]) {
+  if (!shot.openingRoles && !shot.openingProps && !shot.cameraSide) return
+  const roles = shot.openingRoles
+  const lookup = (id?: ID) => id ? matchSubject(id, subjects) : undefined
+  const roleAt = (side: RegExp) => (shot.screenSide || '').split(/[,，;；]/).flatMap(clause =>
+    side.test(clause) ? inferSubjectsFromText(clause, subjects) : [])[0]
+  const left = lookup(roles?.leftId) ?? roleAt(/\bleft\b|왼쪽|左/i)
+  const right = lookup(roles?.rightId) ?? roleAt(/\bright\b|오른쪽|右/i)
+  const close = /close.up|over.the.shoulder|클로즈업|어깨너머|特写|过肩/i.test(shot.shotSize || '')
+  const speakerLabel = shot.voiceover?.match(/^([^：:\n]{1,30})[：:]/)?.[1]
+  const speaker = shot.audioMode === 'h3-voiceover' ? undefined : lookup(speakerLabel)
+  const declaredFocus = lookup(roles?.focusId)
+  const featuredShot = close || Boolean(declaredFocus)
+  const focus = roles?.reaction ? declaredFocus : featuredShot ? speaker ?? declaredFocus : undefined
+  const describedForeground = inferSubjectsFromText(shot.foreground || '', subjects)
+  const declaredForeground = lookup(roles?.foregroundId) ??
+    (close && describedForeground.length === 1 ? describedForeground[0] : undefined)
+  const opposite = focus && (focus.id === left?.id ? right : focus.id === right?.id ? left : undefined)
+  const foreground = declaredForeground?.id === focus?.id ? opposite : declaredForeground
+  const conflict = Boolean(
+    (speaker && declaredFocus && !roles?.reaction && declaredFocus.id !== speaker.id) ||
+    (declaredForeground && declaredForeground.id === focus?.id) ||
+    (left && right && left.id === right.id) ||
+    (roles?.reaction && !declaredFocus) ||
+    (roles && [roles.focusId, roles.foregroundId, roles.leftId, roles.rightId].some(id => id && !lookup(id)))
+  )
+  return { left, right, focus, foreground, conflict }
+}
+
 export function openingFrameCast(shot: Shot, project: Project): Subject[] {
   const subjects = project.subjects ?? []
+  const roles = resolveOpeningRoles(shot, subjects)
+  if (roles?.focus && roles.foreground) return [roles.focus, roles.foreground]
   const assigned = new Set((shot.subjectIds ?? []).map(token => matchSubject(token, subjects)?.id))
-  const explicit = subjects.filter(subject => assigned.has(subject.id))
-  if (explicit.length) return explicit
-  const inferred = new Set(boundSubjectIds(shot, subjects))
+  for (const person of [roles?.focus, roles?.foreground]) {
+    if (person) assigned.add(person.id)
+  }
+  const foreground = new Set(inferSubjectsFromText(shot.foreground || "", subjects).map(subject => subject.id))
+  if (assigned.size && subjects.some(subject => assigned.has(subject.id))) {
+    return subjects.filter(subject => assigned.has(subject.id) || foreground.has(subject.id))
+  }
+  const inferred = new Set([...boundSubjectIds(shot, subjects), ...foreground])
   const speakerMatch = (shot.voiceover || "").match(/^([^：:\n]{1,12})[：:]/)
   const speaker = speakerMatch && matchSubject(speakerMatch[1], subjects)
   if (speaker) inferred.add(speaker.id)
@@ -252,16 +288,21 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   const otherCharacterSheets = new Set((project.subjects ?? []).map(subject => subject.designSheetAssetId))
   const omitted = new Set(shot.omittedRefAssetIds ?? [])
   const entries = new Map<ID, string>()
-  if (scene?.plateAssetId) entries.set(scene.plateAssetId, `scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
+  const reverse = shot.cameraSide === 'reverse'
+  const plateId = reverse ? scene?.reversePlateAssetId : scene?.plateAssetId
+  const otherPlateId = reverse ? scene?.plateAssetId : shot.cameraSide === 'forward' ? scene?.reversePlateAssetId : undefined
+  if (plateId && scene) entries.set(plateId, `${reverse ? 'reverse ' : ''}scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
   for (const person of openingFrameCast(shot, project)) {
     const id = person.designSheetAssetId
     if (id && !omitted.has(id) && !entries.has(id)) entries.set(id, `identity reference for "${person.name}"`)
   }
-  const characterCount = entries.size - Number(Boolean(scene?.plateAssetId))
+  const characterCount = entries.size - Number(Boolean(plateId))
   base.ids.forEach((id, index) => {
-    if (!entries.has(id) && !otherCharacterSheets.has(id)) entries.set(id, base.labels[index])
+    if (shot.openingProps && (shotRefOwner(id, shot, project).kind === 'prop' ||
+      project.props?.some(prop => prop.designSheetAssetId === id))) return
+    if (!entries.has(id) && !otherCharacterSheets.has(id) && id !== otherPlateId) entries.set(id, base.labels[index])
   })
-  return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(scene?.plateAssetId) }
+  return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(plateId) }
 }
 
 function packShotRefs(
@@ -527,6 +568,8 @@ export function shotRefOwner(
 ): { kind: ShotRefOwnerKind; name: string } {
   const sub = (project.subjects ?? []).find((item) => item.designSheetAssetId === id)
   if (sub) return { kind: 'character', name: sub.name }
+  const reverse = (project.scenes ?? []).find((item) => item.reversePlateAssetId === id)
+  if (reverse) return { kind: 'scene', name: `${reverse.name} (reverse view)` }
   const scene = (project.scenes ?? []).find(
     (item) => item.plateAssetId === id || item.propSheetAssetId === id
   )

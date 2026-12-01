@@ -396,6 +396,7 @@ export const useProjectStore = defineStore('project', () => {
       ...shot,
       compiledVideoPrompt: value,
       videoTaskId: undefined,
+      candidateVideoTask: undefined,
       lipSyncTask: undefined
     }
     touch()
@@ -651,10 +652,12 @@ export const useProjectStore = defineStore('project', () => {
       patch.imageAssetId = undefined
       patch.videoAssetId = undefined
       patch.videoTaskId = undefined
+      patch.candidateVideoTask = undefined
       patch.status = 'draft'
     } else if (from === 'video') {
       patch.videoAssetId = undefined
       patch.videoTaskId = undefined
+      patch.candidateVideoTask = undefined
       patch.status = shot.imageAssetId ? 'image-generated' : 'draft'
     } else {
       patch.audioAssetId = undefined

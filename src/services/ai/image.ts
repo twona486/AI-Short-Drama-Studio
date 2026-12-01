@@ -1,4 +1,5 @@
 import { captureGenerationCost, estimateImage } from "./generationCosts"
+import type { MediaGeneration } from '@/types/asset'
 import { prepareMediaPrompt } from './mediaPrompt'
 import { t, uiPunctuation } from '@/i18n'
 /**
@@ -59,6 +60,7 @@ export interface ImageGenOutput {
   blob: Blob
   mimeType: string
   prompt: string
+  generation?: MediaGeneration
 }
 
 const log = (msg: string) =>
@@ -94,8 +96,7 @@ export function supportsSceneMasterEdit(modelOverride?: string): boolean {
   return !isRelayImageEndpoint(cfg.baseUrl, cfg.provider) && isSeedreamModel(cfg.model)
 }
 
-async function realCustomOrComfy(input: ImageGenInput): Promise<ImageGenOutput> {
-  const cfg = imageConfig(input.model)
+async function realCustomOrComfy(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
   const adapterType = resolveImageAdapter(cfg)
   const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
   if (adapterType === 'http-custom') {
@@ -118,7 +119,7 @@ async function realCustomOrComfy(input: ImageGenInput): Promise<ImageGenOutput> 
       },
       signal: input.signal
     })
-    return { blob, mimeType, prompt: input.prompt }
+    return { blob, mimeType, prompt: input.prompt, generation: { prompt } }
   }
   if (adapterType === 'comfyui-prompt' || adapterType === 'comfyui-workflow') {
     log(`→ ComfyUI 이미지 생성 · ${adapterType}`)
@@ -135,7 +136,7 @@ async function realCustomOrComfy(input: ImageGenInput): Promise<ImageGenOutput> 
       signal: input.signal,
       kind: 'image'
     })
-    return { blob, mimeType, prompt: input.prompt }
+    return { blob, mimeType, prompt: input.prompt, generation: { prompt } }
   }
   throw new Error(`[image] 알 수 없는 어댑터 ${adapterType}`)
 }
@@ -342,8 +343,8 @@ function buildPrompt(input: ImageGenInput, _withRefs: boolean): string {
 }
 
 /** Seedream은 /images/generations를 호출하고 b64_json을 우선 요청한다. */
-async function realSeedream(input: ImageGenInput): Promise<ImageGenOutput> {
-  const { baseUrl, apiKey, model } = imageConfig(input.model)
+async function realSeedream(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
+  const { baseUrl, apiKey, model } = cfg
   if (!baseUrl || !apiKey) {
     throw new Error('[image] VITE_IMAGE_BASE_URL 또는 VITE_IMAGE_API_KEY가 설정되지 않았습니다.')
   }
@@ -390,18 +391,15 @@ async function realSeedream(input: ImageGenInput): Promise<ImageGenOutput> {
   const data = await resp.json()
   const { blob, mimeType } = await imageResponseToBlob(data, apiKey, input.signal)
   log(`✓ ${(blob.size / 1024).toFixed(1)} KB (${mimeType})`)
-  return { blob, mimeType, prompt: input.prompt }
+  return { blob, mimeType, prompt: input.prompt, generation: { prompt: fullPrompt } }
 }
 
-async function realOpenAiImage(input: ImageGenInput): Promise<ImageGenOutput> {
-  const { baseUrl, apiKey, model } = imageConfig(input.model)
+async function realOpenAiImage(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
+  const { baseUrl, apiKey, model } = cfg
   if (!apiKey) throw new Error(t('aiError.imageMissingKey'))
   throwIfAborted(input.signal)
-  const request = await openAiImageRequest({
-    ...input,
-    model,
-    prompt: await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
-  })
+  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
+  const request = await openAiImageRequest({ ...input, model, prompt })
   throwIfAborted(input.signal)
   const control = controlledSignal(input.signal, OPENAI_IMAGE_TIMEOUT_MS)
   const response = await providerHttp(`${baseUrl}${request.path}`, {
@@ -426,12 +424,12 @@ async function realOpenAiImage(input: ImageGenInput): Promise<ImageGenOutput> {
     throw new Error(t('aiError.imageRequestFailed', { status: response.status, detail }).trim())
   }
   const data = await response.json().catch(() => null)
-  return { ...parseOpenAiImage(data), prompt: input.prompt }
+  return { ...parseOpenAiImage(data), prompt: input.prompt, generation: { prompt } }
 }
 
 /** GPT Image 이외의 OpenAI 호환 텍스트→이미지 경로 */
-async function realLegacyGenerate(input: ImageGenInput): Promise<ImageGenOutput> {
-  const { baseUrl, apiKey, model } = imageConfig(input.model)
+async function realLegacyGenerate(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
+  const { baseUrl, apiKey, model } = cfg
   if (!baseUrl || !apiKey) {
     throw new Error('[image] VITE_IMAGE_BASE_URL 또는 VITE_IMAGE_API_KEY가 설정되지 않았습니다.')
   }
@@ -459,12 +457,12 @@ async function realLegacyGenerate(input: ImageGenInput): Promise<ImageGenOutput>
 
   const data = await resp.json()
   const { blob, mimeType } = await imageResponseToBlob(data, apiKey, input.signal)
-  return { blob, mimeType, prompt: input.prompt }
+  return { blob, mimeType, prompt: input.prompt, generation: { prompt: fullPrompt } }
 }
 
 /** GPT Image 이외의 OpenAI 호환 편집 멀티파트 경로 */
-async function realLegacyEdit(input: ImageGenInput): Promise<ImageGenOutput> {
-  const { baseUrl, apiKey, model } = imageConfig(input.model)
+async function realLegacyEdit(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
+  const { baseUrl, apiKey, model } = cfg
   if (!baseUrl || !apiKey) {
     throw new Error('[image] VITE_IMAGE_BASE_URL 또는 VITE_IMAGE_API_KEY가 설정되지 않았습니다.')
   }
@@ -503,25 +501,26 @@ async function realLegacyEdit(input: ImageGenInput): Promise<ImageGenOutput> {
 
   const data = await resp.json()
   const { blob, mimeType } = await imageResponseToBlob(data, apiKey, input.signal)
-  return { blob, mimeType, prompt: input.prompt }
+  return { blob, mimeType, prompt: input.prompt, generation: { prompt: fullPrompt } }
 }
 
 /** Zealman 이미지 요청은 설정된 주소의 /api/workflow/generate로 제출하고 /api/workflow/result로 조회한다. */
 async function realZealmanImage(
   input: ImageGenInput,
+  cfg: ReturnType<typeof imageConfig>,
   onProgress?: (msg: string) => void
 ): Promise<ImageGenOutput> {
-  const cfg = imageConfig(input.model)
   const root = normalizeZealmanBaseUrl(String(cfg.baseUrl || '').trim())
   if (!root) throw new Error('[image] Zealman에서 이미지를 생성하려면 설정 → Zealman 미러에서 Base URL을 입력해 주세요.')
   const workflow = zealmanImageWorkflowById(cfg.model) || ZEALMAN_IMAGE_WORKFLOWS[0]
   const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, 10000)
   const width = Math.max(256, Math.round(input.width) || workflow.defaultWidth)
   const height = Math.max(256, Math.round(input.height) || workflow.defaultHeight)
+  const seed = Math.floor(Math.random() * 2_147_483_647)
   const inputValues: Record<string, string | number> = {
     [workflow.promptKey]: prompt,
     [workflow.negativeKey]: workflow.defaultNegative,
-    [workflow.seedKey]: Math.floor(Math.random() * 2_147_483_647),
+    [workflow.seedKey]: seed,
     [workflow.widthKey]: width,
     [workflow.heightKey]: height
   }
@@ -588,7 +587,7 @@ async function realZealmanImage(
       const dl = await fetch(imageUrl, { signal: input.signal })
       if (!dl.ok) throw new Error(`[image] Zealman 이미지 다운로드에 실패했습니다. HTTP ${dl.status}`)
       const blob = await dl.blob()
-      return { blob, mimeType: blob.type || 'image/png', prompt }
+      return { blob, mimeType: blob.type || 'image/png', prompt, generation: { model: workflow.id, seed } }
     }
     await abortableDelay(1500, input.signal)
   }
@@ -599,32 +598,42 @@ export async function generateImage(
   input: ImageGenInput,
   onProgress?: (msg: string) => void
 ): Promise<ImageGenOutput> {
+  const config = imageConfig(input.model)
   const record = captureGenerationCost(estimateImage(input), input.shotId)
-  const result = await requestImage(input, onProgress)
+  const result = await requestImage(input, config, onProgress)
   if (getAIMode() === 'real') await record()
-  return result
+  return {
+    ...result,
+    generation: {
+      prompt: result.prompt,
+      model: config.model,
+      connection: ('name' in config ? String(config.name || '') : '') || config.provider,
+      generatedAt: Date.now(),
+      ...result.generation
+    }
+  }
 }
 
 async function requestImage(
   input: ImageGenInput,
+  cfg: ReturnType<typeof imageConfig>,
   onProgress?: (msg: string) => void
 ): Promise<ImageGenOutput> {
   onProgress?.('이미지 생성을 준비하는 중…')
-  const model = imageConfig(input.model).model
+  const model = cfg.model
 
   if (getAIMode() === 'real') {
-    const cfg = imageConfig(input.model)
     if (cfg.provider === DRAW_THINGS_PROVIDER) {
       return await generateDrawThings(cfg, input, onProgress)
     }
     const adapterType = resolveImageAdapter(cfg)
     if (adapterType === 'openai-images' && isOfficialOpenAi(cfg.baseUrl) && isOpenAiImageModel(model)) {
       onProgress?.(t(input.referenceImages?.length ? 'aiError.imageEditing' : 'aiError.imageGenerating'))
-      return await realOpenAiImage(input)
+      return await realOpenAiImage(input, cfg)
     }
     if (adapterType === 'zealman-workflow') {
       onProgress?.('Zealman에서 이미지를 생성하는 중…')
-      return await realZealmanImage(input, onProgress)
+      return await realZealmanImage(input, cfg, onProgress)
     }
     if (!model && adapterType !== 'comfyui-prompt' && adapterType !== 'comfyui-workflow') {
       throw new Error(t('aiError.imageMissingModel'))
@@ -652,7 +661,7 @@ async function requestImage(
     }
     if (adapterType === 'comfyui-prompt' || adapterType === 'comfyui-workflow') {
       onProgress?.('ComfyUI에서 이미지를 생성하는 중…')
-      return await realCustomOrComfy(input)
+      return await realCustomOrComfy(input, cfg)
     }
     if (isSeedreamModel(model)) {
       onProgress?.(
@@ -660,14 +669,14 @@ async function requestImage(
           ? `참조 이미지 ${input.referenceImages.length}장을 합성하는 중…`
           : '텍스트→이미지를 생성하는 중…'
       )
-      return await realSeedream(input)
+      return await realSeedream(input, cfg)
     }
     if (input.referenceImages && input.referenceImages.length > 0) {
       onProgress?.(`이미지→이미지 생성 중(참조 이미지 ${input.referenceImages.length}장)…`)
-      return await realLegacyEdit(input)
+      return await realLegacyEdit(input, cfg)
     }
     onProgress?.('텍스트→이미지를 생성하는 중…')
-    return await realLegacyGenerate(input)
+    return await realLegacyGenerate(input, cfg)
   }
 
   if (input.referenceImages && input.referenceImages.length > 0) {

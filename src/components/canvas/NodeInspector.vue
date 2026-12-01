@@ -13,7 +13,7 @@ import { t as translate } from '@/i18n'
 import { computed, ref, watch } from 'vue'
 import { useProjectStore, useAssetsStore, useToastStore, useSettingsStore } from '@/stores'
 import { llmChoiceKey, llmModelGroups, parseLlmChoiceKey } from '@/stores/settings'
-import { runCanvasNode, runScriptNode, rewriteShotPerformance, optimizeShotVideoPrompt, optimizeFreeformVideoPrompt, isFl2vaChainActive, regenerateShotFrame, generateSceneMaster, sceneMasterAvailable } from '@/services/canvas/runner'
+import { runCanvasNode, runScriptNode, rewriteShotPerformance, optimizeShotVideoPrompt, optimizeFreeformVideoPrompt, isFl2vaChainActive, regenerateShotFrame, generateScenePlate, generateSceneMaster, sceneMasterAvailable } from '@/services/canvas/runner'
 import { isNodeRunning } from '@/services/canvas/jobs'
 import { effectiveShotAudioMode, needsExternalTts, shotLipSyncDuration } from '@/utils/shot'
 import { applyShotVideoModel, applyShotVideoProfile } from '@/services/canvas/videoModel'
@@ -49,6 +49,7 @@ import {
 } from '@/utils/nodePrompt'
 import { VISUAL_STYLE_LABEL } from '@/utils/visualStyle'
 import { resolvedCanvasReferenceAssetIds } from '@/services/canvas/references'
+import ShotCandidateCompare from '@/components/canvas/ShotCandidateCompare.vue'
 import ShotRefStrip from '@/components/canvas/ShotRefStrip.vue'
 import { normalizeH3GenMode, normalizeVideoGenModel, type AspectRatio, type CanvasNode, type H3VideoGenMode, type ID, type ShotAudioMode, type VideoGenModel, type VideoResolution, type VisualStyle } from '@/types'
 
@@ -66,6 +67,8 @@ const running = computed(() => (props.node ? isNodeRunning(props.node.id) : fals
 
 const continueHint = ref('')
 const pickerOpen = ref(false)
+const compareOpen = ref(false)
+watch(() => [project.current?.id, props.node?.id], () => { compareOpen.value = false })
 const optimizingPrompt = ref(false)
 const keepAmbientAudio = computed({
   get: () => project.current?.settings.keepAmbientAudio !== false,
@@ -148,6 +151,30 @@ function removeInspectorRef(id: ID) {
   project.removeCanvasNodeRef(props.node.id, id)
   toast.success(translate('common.referenceRemoved'))
 }
+
+const reversePlatePreview = ref("")
+const generatingReversePlate = ref(false)
+
+async function redrawReversePlate() {
+  if (!scene.value || generatingReversePlate.value) return
+  generatingReversePlate.value = true
+  try {
+    await generateScenePlate(scene.value, undefined, undefined, true)
+  } catch (e) {
+    if (shouldToastAiError(e)) toast.error(friendlyAiError(e) || translate("common.generateFailed"))
+  } finally {
+    generatingReversePlate.value = false
+  }
+}
+
+watch(() => scene.value?.reversePlateAssetId, async (id, _previous, onCleanup) => {
+  reversePlatePreview.value = ""
+  if (!id) return
+  let active = true
+  onCleanup(() => { active = false })
+  const url = await assets.getUrl(id)
+  if (active) reversePlatePreview.value = url || ""
+}, { immediate: true })
 
 const masterPreview = ref("")
 const generatingMaster = ref(false)
@@ -994,6 +1021,20 @@ async function optimizeVideoPrompt() {
       </template>
 
       <template v-else-if="node.type === 'scene' && scene">
+        <button v-if="reversePlatePreview" class="prev" type="button"
+          @click="openLightbox(reversePlatePreview, 'image', $t('nodeInspector.reverseScenePlate'))">
+          <div class="prev-frame" style="aspect-ratio: 16 / 9">
+            <img :src="reversePlatePreview" :alt="$t('nodeInspector.reverseScenePlate')" />
+          </div>
+          <span>{{ $t('nodeInspector.reverseScenePlate') }}</span>
+        </button>
+        <label>{{ $t('nodeInspector.reverseView') }}</label>
+        <textarea rows="3" :value="scene.reverseView ?? ''" :placeholder="$t('nodeInspector.reverseViewHint')"
+          @change="project.updateScene(scene.id, { reverseView: ($event.target as HTMLTextAreaElement).value.trim() || undefined })"
+        />
+        <button class="link" type="button" :disabled="generatingReversePlate || running || gateBlocked" @click="redrawReversePlate">
+          {{ $t(generatingReversePlate ? 'nodeInspector.reversePlateGenerating' : 'nodeInspector.reversePlateDraw') }}
+        </button>
         <template v-if="canGenerateMaster || masterPreview || scene.useMasterFrame">
           <label>{{ $t("nodeInspector.sceneMaster") }}</label>
           <button v-if="masterPreview" class="prev" type="button" @click="openLightbox(masterPreview, 'image', $t('nodeInspector.sceneMaster'))">
@@ -1280,6 +1321,20 @@ async function optimizeVideoPrompt() {
         </p>
       </template>
 
+      <button
+        v-if="shot && (node.type === 'shotImage' || node.type === 'shotVideo') && (currentAssetId || historyIds.length)"
+        type="button"
+        class="hist-use compare-trigger"
+        @click="compareOpen = true"
+      >{{ $t('shotCandidates.title') }}</button>
+      <Teleport v-if="compareOpen && shot && (node.type === 'shotImage' || node.type === 'shotVideo')" to="body">
+        <ShotCandidateCompare
+          :node-id="node.id"
+          :shot="shot"
+          :kind="node.type === 'shotImage' ? 'image' : 'video'"
+          @close="compareOpen = false"
+        />
+      </Teleport>
       <div v-if="historyIds.length" class="hist">
         <span>{{ $t('nodeInspector.historyHint') }}</span>
         <div class="hist-row">
@@ -1653,6 +1708,15 @@ textarea {
   padding: 1px 0;
   color: var(--color-text-4);
   background: none;
+}
+.compare-trigger {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--color-text-2);
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-3);
 }
 .hist-use:hover {
   color: var(--color-accent);
