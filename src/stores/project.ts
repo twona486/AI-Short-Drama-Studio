@@ -849,6 +849,15 @@ export const useProjectStore = defineStore('project', () => {
     touch()
   }
 
+  function setCanvasViewport(viewport: CanvasGraph['viewport']) {
+    const canvas = current.value?.canvas
+    if (!canvas) return
+    const previous = canvas.viewport
+    if (previous?.x === viewport.x && previous.y === viewport.y && previous.zoom === viewport.zoom) return
+    canvas.viewport = viewport
+    touch()
+  }
+
   function syncCanvasFromProject() {
     if (!current.value) return
     current.value.canvas = rebuildCanvasGraph(current.value, true)
@@ -1008,6 +1017,7 @@ export const useProjectStore = defineStore('project', () => {
     setAgentState,
     patchAgentState,
     setCanvas,
+    setCanvasViewport,
     patchCanvasNode,
     setCanvasNodePrompt,
     removeCanvasNodeRef,
