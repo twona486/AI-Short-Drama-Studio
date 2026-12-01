@@ -144,12 +144,6 @@ export function defaultVideoSendPrompt(shot: Shot, project: Project): string {
     static: 'Hold the camera when appropriate for the action. Follow or reframe for movement, a reveal, or an environmental change.'
   }
   const visual = String(shot.visualPrompt || '').trim()
-  const openingVisual = shot.cameraSide
-    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
-    : visual
-  const openingVisual = shot.cameraSide
-    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
-    : visual
   const performance = String(shot.videoPrompt || '').trim()
   const voices = shotVoiceBlock(shot, project)
   return [
@@ -259,7 +253,6 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const scene = sceneForShot(shot, project)
   const place = resolveShotPlace(shot, scene)
   const cast = subjectsForShot(shot, project)
-  const { start, end } = splitShotContinuity(shot)
   // 참조 이미지 번호는 이전 샷의 종료 프레임이나 현재 샷의 시작 프레임을 포함한 순서대로 붙인다.
   const refIds = context?.referenceIds ?? collectShotRefIds(shot, project).ids
   const orderedShots = [...(project.shots ?? [])].sort((a, b) => a.index - b.index)
@@ -283,6 +276,10 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   )
   const ar = context?.aspectRatio ?? project.settings?.aspectRatio ?? '16:9'
   const visual = String(shot.visualPrompt || '').trim()
+  const openingVisual = shot.cameraSide
+    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
+    : visual
+  const { start, end } = splitShotContinuity(shot, openingVisual)
   const performance = String(shot.videoPrompt || '')
     .replace(/<d>[\s\S]*?<\/d>/gi, '')
     .trim()

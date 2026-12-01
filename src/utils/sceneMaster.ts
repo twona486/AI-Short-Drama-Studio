@@ -21,7 +21,7 @@ export function openingDirection(shot: Shot): string {
     /close.up|over.the.shoulder/i.test(shot.shotSize || '') &&
       'Use shallow depth of field. Keep the in-focus face or detail sharp and show background landmarks as soft shapes outside the focus plane.',
     /wide|establishing/i.test(shot.shotSize || '') &&
-      'Use a wider field of view and keep enough depth of field to read the distant landmarks, open space and depth behind the cast.' 
+      'Use a wider field of view and keep enough depth of field to read the distant landmarks, open space and depth behind the cast.'
   ].filter(Boolean).join(' ')
 }
 
