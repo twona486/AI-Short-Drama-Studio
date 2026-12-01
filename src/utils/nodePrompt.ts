@@ -286,22 +286,30 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const common = [
     look.medium ? `Visual style: Consistently use "${look.medium}".` : '',
     place.name ? `Scene: ${place.name}.` : '',
-    place.lighting ? `Lighting: ${place.lighting}.` : '',
-    cast.length
-      ? `Cast in frame: ${cast.map((item) => (item.description ? `${item.name} (${item.description})` : item.name)).join(', ')}.`
-      : '',
+    place.lighting ? `Lighting: ${place.lighting}.` : ''
+  ]
+  const castLine = (opening: boolean) => cast.length && `Cast in frame: ${cast.map((person) => {
+    const hasIdentityRef = person.designSheetAssetId && refIds.includes(person.designSheetAssetId)
+    return person.description && !(opening && shot.propState && hasIdentityRef)
+      ? `${person.name} (${person.description})` : person.name
+  }).join(', ')}.`
+  const framing = [
     shot.shotSize ? `Shot size: ${shot.shotSize}.` : '',
-    shot.blocking ? `Blocking: ${shot.blocking}.` : '',
-    shot.propFocus && !isPlaceholderSpokenLine(shot.propFocus) ? `Key props: ${shot.propFocus}.` : '',
-    `Use exactly a ${ar} aspect ratio for the entire image.`
-  ].filter(Boolean)
+    shot.blocking ? `Blocking: ${shot.blocking}.` : ''
+  ]
+  const keyProps = shot.propFocus && !isPlaceholderSpokenLine(shot.propFocus) ? `Key props: ${shot.propFocus}.` : ''
+  const aspect = `Use exactly a ${ar} aspect ratio for the entire image.`
   const still = 'Output a single complete still. Avoid panels, collages, numbering, text, and dialogue subtitles. Preserve any explicitly requested Korean on-screen text verbatim.'
   const startPrompt = [
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
     start ? `Opening state: ${start}.` : '',
-    openingVisual ? `Visual reference: ${openingVisual}.` : '',
+    openingVisual && (!shot.cameraSide || start !== openingVisual) ? `Visual reference: ${openingVisual}.` : '',
     ...common,
+    castLine(true),
+    ...framing,
+    !shot.propState && keyProps,
+    aspect,
     'Show the characters in their initial posture and expression, ready for the motion to start from this frame.',
     still
   ]
@@ -313,6 +321,10 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
     end ? `Final state: ${end}.` : '',
     performance && performance !== visual ? `Action during this shot: ${performance}.` : '',
     ...common,
+    castLine(false),
+    ...framing,
+    keyProps,
+    aspect,
     CAMERA_END_TEXT[shot.cameraMovement || 'static'] || CAMERA_END_TEXT.static,
     'Match the opening reference frame\'s camera position, focal length, wardrobe, and lighting. Advance only the action, blocking, expressions, props, and environmental details. Preserve the location, cast, and time.',
     still

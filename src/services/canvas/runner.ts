@@ -543,7 +543,7 @@ async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) 
     `Create one unoccupied location reference of ${latest.name} from the reverse dialogue angle.`,
     latest.reverseView?.trim() || 'Look obliquely across the location toward its opposite boundary. Frame an edge of the space in foreground and reveal a different background landmark across it, with a new vanishing point.',
     latest.lighting && `Match the time and lighting: ${latest.lighting}.`,
-    'Rebuild the background from the new camera position. Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition. Output one continuous empty view.'
+    'Rebuild the background from the new camera position. Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition. Output one continuous empty view without the reference sheet’s titles, labels, panel dividers or borders.'
   ].join(' ') : sceneSendPrompt(latest, project.current)
   if (!reverse && !latest.platePrompt?.trim()) {
     project.updateScene(latest.id, { platePrompt: prompt })

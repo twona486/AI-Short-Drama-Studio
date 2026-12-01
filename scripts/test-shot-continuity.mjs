@@ -13,6 +13,7 @@ after(() => vite.close())
 const { ltxShotPrompt, ltxLipSyncPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
 const { collectOpeningFrameRefs, collectShotKeyframeRefIds } = await vite.ssrLoadModule("/src/utils/consistency.ts")
 const { activeSceneMasterId, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
+const { defaultShotFramePrompts } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
   const prompt = ltxShotPrompt({
@@ -133,4 +134,21 @@ test("LTX의 푸시인과 립싱크가 대화 시선을 유지하고 소품 전�
   assert.match(lipSync, /eyes away from the lens/)
   assert.match(lipSync, /Nagi looks at Haru/)
   assert.match(lipSync, /push-in/)
+})
+
+test("시작 소품 상태가 있으면 인물 참조의 소품 설명을 시작 지시에서 빼 줍니다", () => {
+  const project = {
+    pipelineMode: "original",
+    settings: { aspectRatio: "16:9" },
+    subjects: [{ id: "haru", name: "Haru", description: "White shirt with a fox mask.", designSheetAssetId: "haru-sheet" }],
+    shots: []
+  }
+  const shot = {
+    id: "shot", index: 0, title: "대화", subjectIds: ["haru"], visualPrompt: "Haru turns toward Nagi.",
+    cameraSide: "reverse", propFocus: "fox mask", propState: "The mask is out of frame"
+  }
+  const { start, end } = defaultShotFramePrompts(shot, project)
+  assert.match(start, /Cast in frame: Haru\./)
+  assert.doesNotMatch(start, /fox mask/)
+  assert.match(end, /White shirt with a fox mask/)
 })

@@ -8,7 +8,7 @@ export function openingDirection(shot: Shot): string {
   if (!shot.cameraSide && !shot.screenSide && !shot.foreground && !shot.propState) return ''
   return [
     shot.blocking && `Opening positions: ${shot.blocking}.`,
-    shot.propState && `Opening props: use only the opening owner and placement from these notes. Apply later handoffs only after the opening frame: ${shot.propState}.`,
+    shot.propState && `Opening props: use only the opening owner and placement from these notes. Apply later handoffs only after the opening frame: ${shot.propState}. Ignore handheld items or temporary accessories in character and scene reference images. Add only props visible at the opening with their named owner. Items outside the frame stay out, with no duplicates or transfers yet.`,
     shot.eyeline && `Eyelines: ${shot.eyeline}.`,
     shot.screenSide && `Screen positions: ${shot.screenSide}. Keep the established left and right.`,
     'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',
@@ -38,7 +38,7 @@ export function sceneMasterEditPrompt(shot: Shot, references: string[] = [], spe
     !speakerPrompt && framing && `Framing: ${framing}.`,
     speakerPrompt || custom || shot.visualPrompt?.split(/\n\s*(?:Cast|등장|出场)\s*[:：]/i)[0],
     openingDirection(shot) || (!speakerPrompt && shot.blocking && `Opening positions: ${shot.blocking}.`),
-    !speakerPrompt && shot.propFocus && !/^(?:none|없음|无)$/i.test(shot.propFocus.trim()) && `Prop focus: ${shot.propFocus}.`,
+    !speakerPrompt && !shot.propState && shot.propFocus && !/^(?:none|없음|无)$/i.test(shot.propFocus.trim()) && `Prop focus: ${shot.propFocus}.`,
     references.map((label, index) => `Image ${index + 2}: ${label}.`).join(" "),
     "Use the shot description to determine the opening pose, expression, clothing changes, props and who has them. Remove masks, held items and other temporary details inherited from Image 1 unless they belong in this shot. Avoid duplicating props. Output one frame without panels."
   ].filter(Boolean).join(" ")
