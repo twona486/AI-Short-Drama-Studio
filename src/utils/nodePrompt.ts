@@ -1,7 +1,6 @@
-import { openingDirection } from "./sceneMaster"
 /**
  * 노드에 표시한 전체 프롬프트를 이미지 또는 영상 생성 API로 전송한다.
- * 입력란에 내용이 있으면 별도의 지침을 덧붙이지 않고 그대로 전송한다.
+ * 시작 프레임에는 샷의 대화 연출 정보를 함께 전달한다.
  */
 import {
   characterPropSheetPrompt,
@@ -25,6 +24,7 @@ import {
   shotRefRoster,
   subjectsForShot
 } from '@/utils/consistency'
+import { openingDirection } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
@@ -144,6 +144,12 @@ export function defaultVideoSendPrompt(shot: Shot, project: Project): string {
     static: 'Hold the camera when appropriate for the action. Follow or reframe for movement, a reveal, or an environmental change.'
   }
   const visual = String(shot.visualPrompt || '').trim()
+  const openingVisual = shot.cameraSide
+    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
+    : visual
+  const openingVisual = shot.cameraSide
+    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
+    : visual
   const performance = String(shot.videoPrompt || '').trim()
   const voices = shotVoiceBlock(shot, project)
   return [
@@ -232,7 +238,7 @@ const CAMERA_END_TEXT: Record<string, string> = {
  * 시작 스냅샷, 샷에서 보이는 변화, 종료 상태를 시작과 종료로 나눈다.
  * 구분할 수 없으면 화면 묘사를 쓰고 종료 프레임에서 동작이 끝났음을 명시한다.
  */
-function splitShotContinuity(shot: Shot): { start: string; end: string } {
+function splitShotContinuity(shot: Shot, openingVisual: string): { start: string; end: string } {
   const raw = String(shot.continuity || '').trim()
   const segs = raw
     .split(/\s*(?:→|->|-->|—>|=>|⇒|\|)\s*/)
@@ -242,7 +248,7 @@ function splitShotContinuity(shot: Shot): { start: string; end: string } {
   if (segs.length >= 2) {
     return { start: segs[0], end: segs[segs.length - 1] }
   }
-  return { start: segs[0] || visual, end: segs[0] || visual }
+  return { start: shot.cameraSide ? openingVisual : segs[0] || visual, end: segs[0] || visual }
 }
 
 /** 시작 프레임은 움직이기 직전, 종료 프레임은 동작이 완료된 상태를 묘사한다. */
@@ -297,7 +303,7 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
     start ? `Opening state: ${start}.` : '',
-    visual ? `Visual reference: ${visual}.` : '',
+    openingVisual ? `Visual reference: ${openingVisual}.` : '',
     ...common,
     'Show the characters in their initial posture and expression, ready for the motion to start from this frame.',
     still

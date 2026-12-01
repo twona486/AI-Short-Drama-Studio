@@ -109,8 +109,10 @@ test("대화 시작 프레임에 시선과 좌우, 전경 제한, 시작 소품 
   }
   const prompt = sceneMasterEditPrompt(shot, [], undefined, ["Nagi", "Haru"])
   assert.match(prompt, /Nagi looks at Haru/)
+  assert.match(prompt, /forward scene reference/)
   assert.match(prompt, /Haru left, Nagi right/)
-  assert.match(prompt, /softly blurred, cropped shoulder.*Haru's shoulder at the left edge/)
+  assert.match(prompt, /softly blurred, cropped shoulder/)
+  assert.match(prompt, /Haru's shoulder at the left edge/)
   assert.match(prompt, /opening owner.*Haru holds the mask/)
   assert.doesNotMatch(prompt, /Show only this cast/)
 })

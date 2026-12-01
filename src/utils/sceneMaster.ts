@@ -12,8 +12,16 @@ export function openingDirection(shot: Shot): string {
     shot.eyeline && `Eyelines: ${shot.eyeline}.`,
     shot.screenSide && `Screen positions: ${shot.screenSide}. Keep the established left and right.`,
     'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',
-    shot.foreground && `Keep the foreground partner visible only as a softly blurred, cropped shoulder or back of head at the indicated edge: ${shot.foreground}. Keep the main subject sharp with shallow depth of field.`,
-    !shot.foreground && /close.up/i.test(shot.shotSize || '') && 'Use shallow depth of field with the main subject sharp and the background soft.'
+    shot.cameraSide === 'reverse' && 'Use the reverse scene reference for the actual background and viewing direction. Keep its distinct landmarks behind the subject instead of reusing the establishing view or mirroring it.',
+    shot.cameraSide === 'forward' && 'Use the forward scene reference for the background landmarks and their relative positions.',
+    shot.foreground && `Foreground: ${shot.foreground}.`,
+    shot.foreground && /shoulder|back of (?:the |their )?head|어깨|뒷머리|肩|后脑/i.test(shot.foreground) &&
+      !/wide|establishing|insert/i.test(shot.shotSize || '') &&
+      'In an over-the-shoulder composition keep the near partner as a softly blurred, cropped shoulder or back of head, with the main face clear.',
+    /close.up|over.the.shoulder/i.test(shot.shotSize || '') &&
+      'Use shallow depth of field. Keep the in-focus face or detail sharp and show background landmarks as soft shapes outside the focus plane.',
+    /wide|establishing/i.test(shot.shotSize || '') &&
+      'Use a wider field of view and keep enough depth of field to read the distant landmarks, open space and depth behind the cast.' 
   ].filter(Boolean).join(' ')
 }
 

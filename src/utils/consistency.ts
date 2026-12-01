@@ -256,6 +256,7 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   const entries = new Map<ID, string>()
   const reverse = shot.cameraSide === 'reverse'
   const plateId = reverse ? scene?.reversePlateAssetId : scene?.plateAssetId
+  const otherPlateId = reverse ? scene?.plateAssetId : shot.cameraSide === 'forward' ? scene?.reversePlateAssetId : undefined
   if (plateId && scene) entries.set(plateId, `${reverse ? 'reverse ' : ''}scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
   for (const person of openingFrameCast(shot, project)) {
     const id = person.designSheetAssetId
@@ -263,7 +264,7 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   }
   const characterCount = entries.size - Number(Boolean(plateId))
   base.ids.forEach((id, index) => {
-    if (!entries.has(id) && !otherCharacterSheets.has(id) && !(reverse && id === scene?.plateAssetId)) entries.set(id, base.labels[index])
+    if (!entries.has(id) && !otherCharacterSheets.has(id) && id !== otherPlateId) entries.set(id, base.labels[index])
   })
   return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(plateId) }
 }

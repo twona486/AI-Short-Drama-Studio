@@ -2820,7 +2820,7 @@ function stampCastNames(prompt: string, chars: Subject[], foreground?: string): 
   const body = (prompt || '').trim()
   if (!chars.length) return body
   const restriction = foreground
-    ? `Show the named foreground partner only as a soft, cropped shoulder or back of head: ${foreground}.`
+    ? `Allow the named foreground partner as framed in this cue: ${foreground}.`
     : 'Include only this cast.'
   const line = `Cast: ${chars.map((c) => c.name).join(', ')}. Match stable appearance to each reference. ${restriction}`
   if (/(?:出场|등장|Cast)\s*[:：]/i.test(body) && chars.every((c) => body.includes(c.name))) return body

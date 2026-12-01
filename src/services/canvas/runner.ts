@@ -816,10 +816,11 @@ async function collectFrameRefBlobs(
   // 프레임을 만들 때는 캐릭터 4면 설정 이미지, 소품, 장면 기준 이미지를 모두 참고한다.
   // 4분할 키프레임은 격자가 프레임에 들어갈 수 있어 사용하지 않는다.
   const anchored = opening && usesSceneOpening(shot, project)
+  const openingScene = anchored ? sceneAssetForShot(shot, project) : undefined
   const limit = anchored ? imageReferenceLimit(imageModelForProject(project.pipelineMode)) : 8
   const bundle = anchored ? collectOpeningFrameRefs(shot, project) : videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
   if (anchored && shot.cameraSide !== 'reverse' && sceneMasterAvailable(project)) {
-    const id = activeSceneMasterId(sceneAssetForShot(shot, project))
+    const id = activeSceneMasterId(openingScene)
     if (id) {
       bundle.ids.unshift(id)
       bundle.labels.unshift(SCENE_MASTER_REF_LABEL)
@@ -827,6 +828,12 @@ async function collectFrameRefBlobs(
   }
   if (videoNode && !speakerFrame) {
     const omitted = new Set([shot.imageAssetId, shot.boardAssetId, ...(shot.omittedRefAssetIds ?? [])])
+    if (shot.cameraSide === 'reverse' && openingScene) {
+      if (openingScene.plateAssetId) omitted.add(openingScene.plateAssetId)
+      if (openingScene.masterFrameAssetId) omitted.add(openingScene.masterFrameAssetId)
+    } else if (shot.cameraSide === 'forward' && openingScene?.reversePlateAssetId) {
+      omitted.add(openingScene.reversePlateAssetId)
+    }
     for (const id of resolvedCanvasReferenceAssetIds(project, videoNode)) {
       if (bundle.ids.length >= limit) break
       if (omitted.has(id) || bundle.ids.includes(id)) continue
