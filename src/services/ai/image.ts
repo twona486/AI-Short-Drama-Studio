@@ -30,8 +30,8 @@ import {
 import type { VisualStyle, AspectRatio } from '@/types'
 import { abortableDelay, controlledSignal, isTimeoutAbort, throwIfAborted } from './abort'
 import { isOfficialOpenAi } from './openAiChat'
-import { isOpenAiImageModel, openAiImageRequest, OPENAI_IMAGE_TIMEOUT_MS, parseOpenAiImage } from './openAiImage'
-import { DRAW_THINGS_PROVIDER } from './drawThingsOptions'
+import { isOpenAiImageModel, OPENAI_IMAGE_MAX_REFERENCES, openAiImageRequest, OPENAI_IMAGE_TIMEOUT_MS, parseOpenAiImage } from './openAiImage'
+import { DRAW_THINGS_PROVIDER, drawThingsReferenceCapability, isDrawThingsGrpc } from './drawThingsOptions'
 import { generateDrawThings } from './drawThings'
 
 export interface ImageGenInput {
@@ -68,6 +68,28 @@ function imageConfig(modelOverride?: string) {
     ...cfg,
     model: modelOverride?.trim() || cfg.model
   }
+}
+
+export function imageReferenceLimit(modelOverride?: string): number {
+  const cfg = imageConfig(modelOverride)
+  if (cfg.provider === DRAW_THINGS_PROVIDER) {
+    return drawThingsReferenceCapability(cfg.model, isDrawThingsGrpc(cfg.baseUrl))?.max ?? 0
+  }
+  const adapter = resolveImageAdapter(cfg)
+  if (adapter === "openai-images" && isOfficialOpenAi(cfg.baseUrl) && isOpenAiImageModel(cfg.model)) return OPENAI_IMAGE_MAX_REFERENCES
+  if (adapter === "comfyui-prompt" || adapter === "comfyui-workflow") return 1
+  if (adapter === "zealman-workflow") return 0
+  if (adapter === "http-custom" || isRelayImageEndpoint(cfg.baseUrl, cfg.provider)) return 15
+  return isSeedreamModel(cfg.model) ? 10 : 4
+}
+
+export function supportsSceneMasterEdit(modelOverride?: string): boolean {
+  const cfg = imageConfig(modelOverride)
+  const adapter = resolveImageAdapter(cfg)
+  if (cfg.provider === DRAW_THINGS_PROVIDER) return imageReferenceLimit(modelOverride) > 0
+  if (adapter !== "openai-images") return false
+  if (isOfficialOpenAi(cfg.baseUrl) && isOpenAiImageModel(cfg.model)) return true
+  return !isRelayImageEndpoint(cfg.baseUrl, cfg.provider) && isSeedreamModel(cfg.model)
 }
 
 async function realCustomOrComfy(input: ImageGenInput): Promise<ImageGenOutput> {
