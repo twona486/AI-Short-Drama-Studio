@@ -54,16 +54,26 @@ function shotAction(prompt: string | undefined, duration: number, spoken: string
   return firstAction(withoutSpeech(clean.slice(beat.index! + beat[0].length, beats[index + 1]?.index), spoken))
 }
 
+function ltxCameraDirection(movement: Shot['cameraMovement']) {
+  if (!movement || movement === "static") return "Keep the camera nearly still, with only subtle natural drift."
+  if (movement === "push") return "Use one very slow, subtle push-in across the shot."
+  return `Use one continuous camera move (${movement}) within this shot.`
+}
+
 export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot.duration) {
   const mode = effectiveShotAudioMode(shot)
   const lines = spokenLines(shot.voiceover || '')
   const spoken = lines.map(({ words }) => words)
   const action = shotAction(shot.videoPrompt, duration, spoken) ||
     shotAction(shot.compiledVideoPrompt, duration, spoken) || "Hold the opening pose with subtle natural motion."
-  const camera = !shot.cameraMovement || shot.cameraMovement === "static"
-    ? "Locked-off camera. Maintain the opening framing throughout, with no push-in or zoom."
-    : `Use one continuous camera move (${shot.cameraMovement}) within this shot.`
-  const motion = `${camera} In ${duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting, background and prop ownership as in the opening frame. Keep each person and prop unique. Any worn accessory stays on the same person and body position seen in the opening frame.`
+  const camera = ltxCameraDirection(shot.cameraMovement)
+  const props = shot.propState
+    ? `Prop continuity: ${oneLine(shot.propState)}. Retain the opening ownership and placement until the indicated action transfers the prop.`
+    : "Keep prop ownership as in the opening frame. Any worn accessory stays on the same person and body position seen in the opening frame."
+  const gaze = shot.eyeline && (shot.cameraSide || shot.screenSide || shot.foreground)
+    ? `Keep eyes away from the lens and follow these eyelines: ${oneLine(shot.eyeline)}.`
+    : ""
+  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique.`, props, gaze].filter(Boolean).join(' ')
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
@@ -92,7 +102,11 @@ export function ltxLipSyncSpeaker(subject?: Subject, name?: string) {
   return identity ? `The speaker named ${identity}${appearance ? ` (${appearance})` : ''}` : 'The featured speaker'
 }
 
-export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean) {
+export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean, shot?: Shot) {
+  if (shot && (shot.cameraSide || shot.screenSide || shot.foreground)) {
+    const gaze = shot.eyeline ? `Follow the shot eyelines: ${oneLine(shot.eyeline)}.` : 'Keep the gaze established by the opening frame.'
+    return `${speaker} speaks naturally with eyes away from the lens. ${gaze} Keep the mouth clearly visible in one continuous take. ${ltxCameraDirection(shot.cameraMovement)}`
+  }
   // A2V uses the input audio for timing and the first frame for appearance.
   const target = focusedFrame ? `${speaker}, centered in a medium close-up,` : speaker
   return `${target} looks at the camera and speaks naturally. Keep the mouth clearly visible in a steady, continuous take.`

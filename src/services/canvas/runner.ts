@@ -1574,7 +1574,8 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const subject = speaker ?? (!speakerName && cast.length === 1 ? cast[0] : undefined)
       const target = ltxLipSyncSpeaker(subject, speakerName)
       first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
-      lipSyncPrompt = ltxLipSyncPrompt(target, !first)
+      const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground)
+      lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot)
       onProgress?.(translate('lipSync.synthesizing', { current: 1, total: 1 }))
       const delivery = tts.elevenLabs
         ? { ...elevenLabsShotSpeech(shot, p, subject), subjects: p.subjects, text: speech.text }
@@ -1598,7 +1599,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       lipSyncDuration = joined.duration
       ensureNotCancelled(signal)
       if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
-      first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, {
+      first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, directed ? undefined : {
         prompt: ltxLipSyncFramePrompt(target, sceneForShot(shot, p)?.name),
         subject
       })

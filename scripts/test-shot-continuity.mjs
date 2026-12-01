@@ -25,7 +25,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
       "Match stable appearance to each reference."
     ].join("\n")
   })
-  assert.match(prompt, /Locked-off camera/)
+  assert.match(prompt, /nearly still, with only subtle natural drift/)
   assert.match(prompt, /In 5 seconds/)
   assert.match(prompt, /Nagi takes one bite/)
   assert.match(prompt, /prop ownership/)
