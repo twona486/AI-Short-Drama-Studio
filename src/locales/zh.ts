@@ -43,7 +43,17 @@ export default {
     "openProject": "请先打开要设置的项目。",
     "saveFailed": "无法保存台词语言设置。"
   },
-  drawThings: ko.drawThings,
+  storageRecovery: {
+    usingRecovery: '无法打开存储文件夹。当前使用恢复文件夹，原存储文件夹设置已保留。请重新连接存储设备并打开应用以使用原文件夹。',
+    unavailable: '无法打开存储文件夹和恢复文件夹。请重新选择存储文件夹。',
+    continue: '使用恢复文件夹',
+    choose: '重新选择存储文件夹'
+  },
+  drawThings: {
+    ...ko.drawThings,
+    grpcSecretUnreadable: '此设备无法读取已保存的 Draw Things 共享密钥。请在连接设置中重新输入与服务器相同的密钥并保存。',
+    connectionInterrupted: '未收到 Draw Things 图像请求的响应。服务器可能仍在生成图像。请确认连接和服务器的任务状态后重试。',
+  },
   mediaPrompt: ko.mediaPrompt,
   "adapterFields": {
     "advanced": "高级接口兼容",
@@ -872,6 +882,7 @@ export default {
     "yaheiFont": "微软雅黑"
   },
   "electron": {
+    "storageDisconnected": "无法访问存储文件夹。请重新连接存储设备后保存。如果问题仍然存在，请重新打开应用。",
     "menuAbout": "关于 {app}",
     "menuHide": "隐藏 {app}",
     "menuHideOthers": "隐藏其他",

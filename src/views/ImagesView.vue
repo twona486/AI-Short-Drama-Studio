@@ -46,6 +46,11 @@ function cancelDrawThings(id: string) {
   drawThingsJobs.get(id)?.abort()
 }
 
+function finishDrawThingsRequest(id: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  drawThingsJobs.delete(id)
+}
+
 function reportCancelled(signal?: AbortSignal) {
   if (!signal?.aborted) return false
   toast.info(translate('drawThings.cancelled'))
@@ -197,7 +202,7 @@ function resetImagePrompt(shot: Shot) {
 }
 
 async function generateSubjectSheet(sub: Subject) {
-  if (!project.current) return
+  if (!project.current || generating.value.has(sub.id)) return
   generating.value.add(sub.id)
   const signal = drawThingsSignal(sub.id)
   try {
@@ -229,6 +234,7 @@ async function generateSubjectSheet(sub: Subject) {
         progress.value[sub.id] = msg
       }
     )
+    finishDrawThingsRequest(sub.id, signal)
     const asset = await assets.add(result.blob, 'image', 'ai-generated', {
       filename: `character_${sub.name}_${Date.now().toString(36)}`,
       prompt,
@@ -253,7 +259,7 @@ async function generateSubjectSheet(sub: Subject) {
 }
 
 async function generateScenePlate(scn: Scene) {
-  if (!project.current) return
+  if (!project.current || generating.value.has(scn.id)) return
   generating.value.add(scn.id)
   const signal = drawThingsSignal(scn.id)
   try {
@@ -274,6 +280,7 @@ async function generateScenePlate(scn: Scene) {
         progress.value[scn.id] = msg
       }
     )
+    finishDrawThingsRequest(scn.id, signal)
     const asset = await assets.add(result.blob, 'image', 'ai-generated', {
       filename: `scene_${scn.name}_${Date.now().toString(36)}`,
       prompt,
@@ -323,7 +330,7 @@ async function generateMissingCast(cast = pendingCast()) {
 }
 
 async function generateOne(shot: Shot, prepareCast = true) {
-  if (!project.current) return
+  if (!project.current || generating.value.has(shot.id)) return
   generating.value.add(shot.id)
   const signal = drawThingsSignal(shot.id)
   try {
@@ -361,6 +368,7 @@ async function generateOne(shot: Shot, prepareCast = true) {
       }
     )
     progress.value[shot.id] = translate('images.progressSave')
+    finishDrawThingsRequest(shot.id, signal)
     const asset = await assets.add(result.blob, 'image', 'ai-generated', {
       filename: `shot_${shot.index + 1}_${Date.now().toString(36)}`,
       prompt,
@@ -886,6 +894,7 @@ function next() {
             <GradientButton
               size="sm"
               type="secondary"
+              :disabled="generating.has(shot.id)"
               @click="generateOne(shot)"
             >
               {{ $t('images.another') }}

@@ -78,8 +78,7 @@ function decodeSettings(raw: string) {
   }
 }
 
-export async function writeSettings(root: string, raw: string) {
-  await waitForSettingsKey()
+export function writeSettings(root: string, raw: string) {
   if (getDbPath() !== path.join(root, 'app.db')) throw new Error('Settings database changed during save')
   // 암호화가 실패하면 기존 레코드를 유지한다.
   kvSet('settings', encodeSettings(raw))

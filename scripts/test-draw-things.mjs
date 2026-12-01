@@ -239,6 +239,11 @@ test('HTTP 연결, 모델 전환, 한 장 편집 요청과 응답 오류', async
       res.statusCode = 422
       return res.end(JSON.stringify({ detail: 'Missing files for model' }))
     }
+    if (body.prompt === 'interrupted') {
+      res.writeHead(200)
+      res.write('{"images":', () => res.destroy())
+      return
+    }
     if (body.prompt === 'invalid') return res.end(JSON.stringify({ images: ['AAAA'] }))
     res.end(JSON.stringify({ images: [png.toString('base64')] }))
   })
@@ -309,6 +314,10 @@ test('HTTP 연결, 모델 전환, 한 장 편집 요청과 응답 오류', async
   await assert.rejects(generateImage({ ...input, referenceImages: [new Blob(), new Blob()] }), /한 장만/)
   assert.deepEqual(await queue.request(1, job(baseUrl, qwen, 'err', 'missing')), { kind: 'missingModel' })
   assert.deepEqual(await queue.request(1, job(baseUrl, qwen, 'err', 'invalid')), { kind: 'invalidResponse' })
+  await assert.rejects(generateImage({ ...input, prompt: 'interrupted' }), /서버에서 생성이 계속될 수 있습니다/)
+  assert.equal(calls.filter(call => call.body?.prompt === 'interrupted').length, 1)
+  // A retry must be a separate request after the failure is reported.
+  assert.deepEqual(Buffer.from(await (await generateImage(input)).blob.arrayBuffer()), png)
 })
 
 test('HTTP 생성은 대기 및 실행 중 취소를 처리하고 응답이 늦어도 다음 작업을 실행', async (context) => {

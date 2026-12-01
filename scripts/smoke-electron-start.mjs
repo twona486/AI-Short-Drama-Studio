@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
@@ -175,6 +175,24 @@ try {
   assert.deepEqual(await evaluate(savedFields), expectedFields)
   const grpc = await evaluate("window.desktop.drawThingsRequest({ kind: 'check', baseUrl: 'grpc://127.0.0.1:1' })")
   assert.equal(grpc.kind, 'offline')
+  const invalidSecret = await evaluate(`window.desktop.drawThingsRequest({
+    kind: 'check', baseUrl: 'grpc://127.0.0.1:1', encryptedSharedSecret: btoa('invalid fixture')
+  })`)
+  assert.equal(invalidSecret.kind, 'grpcSecretUnreadable')
+
+  if (!windows) {
+    const detached = projects + '-detached'
+    const writeProbe = `window.desktop.writeText(${JSON.stringify(path.join(projects, 'probe.txt'))}, 'field check')`
+    await rename(projects, detached)
+    try {
+      await assert.rejects(evaluate(writeProbe), /저장 폴더에 접근할 수 없습니다/)
+      await assert.rejects(readdir(projects), { code: 'ENOENT' })
+    } finally {
+      await rename(detached, projects)
+    }
+    await evaluate(writeProbe)
+    assert.equal(await readFile(path.join(projects, 'probe.txt'), 'utf8'), 'field check')
+  }
 
   await stop()
   await launch()

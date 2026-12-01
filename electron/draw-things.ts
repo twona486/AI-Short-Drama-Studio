@@ -133,7 +133,8 @@ async function send(
       }
       return { kind: 'http', status: error.status }
     }
-    return { kind: error instanceof SyntaxError ? 'invalidResponse' : 'offline' }
+    if (error instanceof SyntaxError) return { kind: 'invalidResponse' }
+    return { kind: request.kind === 'generate' ? 'connectionInterrupted' : 'offline' }
   }
 }
 
@@ -160,7 +161,8 @@ export function createDrawThingsQueue(grpcTimeouts = drawThingsGrpcTimeouts) {
     void (async () => {
       try {
         progress(undefined)
-        job.resolve(await send(job.request, job.controller.signal, progress, grpcTimeouts))
+        const reply = await send(job.request, job.controller.signal, progress, grpcTimeouts)
+        job.resolve(job.controller.signal.aborted ? { kind: 'cancelled' } : reply)
       } catch {
         job.resolve({ kind: 'offline' })
       } finally {
@@ -184,12 +186,7 @@ export function createDrawThingsQueue(grpcTimeouts = drawThingsGrpcTimeouts) {
     },
     cancel(owner: number, id?: string) {
       if (active?.owner === owner && (id === undefined || active.request.id === id)) {
-        const job = active
-        job.controller.abort()
-        if (typeof job.request.baseUrl !== 'string' || !isDrawThingsGrpc(job.request.baseUrl)) {
-          active = undefined
-          job.resolve({ kind: 'cancelled' })
-        }
+        active.controller.abort()
       }
       for (let i = pending.length - 1; i >= 0; i--) {
         if (pending[i].owner !== owner || (id !== undefined && pending[i].request.id !== id)) continue

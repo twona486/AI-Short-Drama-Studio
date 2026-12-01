@@ -318,6 +318,28 @@ function appAssetResponse(request: Request) {
 
 const ROOT_NAME = 'AI-Cut'
 let activeRoot = ''
+let activeRootIdentity: { dev: bigint; ino: bigint } | undefined
+
+function storageIdentity(root: string) {
+  const { dev, ino } = statSync(root, { bigint: true })
+  return { dev, ino }
+}
+
+function requireStorageRoot() {
+  const root = currentRoot()
+  const identity = activeRootIdentity
+  try {
+    const current = storageIdentity(root)
+    if (identity && current.dev === identity.dev && current.ino === identity.ino) return root
+  } catch {
+    // The directory can disappear when its volume is ejected.
+  }
+  throw new Error(nativeText('storageDisconnected'))
+}
+
+function requireStorageFor(filePath: string) {
+  if (isSameOrNested(currentRoot(), filePath)) requireStorageRoot()
+}
 
 function defaultRoot() {
   return path.join(app.getPath('documents'), ROOT_NAME)
@@ -342,7 +364,7 @@ function currentRoot() {
 
 function isSameOrNested(parent: string, child: string) {
   const rel = path.relative(path.resolve(parent), path.resolve(child))
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
 }
 
 async function copyMissingRootContents(source: string, target: string) {
@@ -502,6 +524,7 @@ app.whenReady().then(async () => {
     if (!savedRoot) await ensureDir(root)
     await openAppDb(root)
     activeRoot = root
+    activeRootIdentity = storageIdentity(root)
   } catch (error) {
     console.error('[electron] 저장 폴더를 열지 못했습니다.', error)
     closeAppDb()
@@ -510,6 +533,7 @@ app.whenReady().then(async () => {
       try {
         await ensureDir(fallback)
         await openAppDb(fallback)
+        activeRootIdentity = storageIdentity(fallback)
       } catch (fallbackError) {
         console.error('[electron] 기본 저장 폴더를 열지 못했습니다.', fallbackError)
         closeAppDb()
@@ -564,11 +588,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('desktop:getStorageRecovery', () => storageRecovery)
 
-  ipcMain.handle('desktop:getRoot', async () => {
-    const root = currentRoot()
-    await ensureDir(root)
-    return root
-  })
+  ipcMain.handle('desktop:getRoot', requireStorageRoot)
 
   ipcMain.handle('desktop:setRoot', async (_e, requestedRoot: string) => {
     const nextRoot = path.resolve(String(requestedRoot || '').trim())
@@ -585,23 +605,41 @@ app.whenReady().then(async () => {
     ) {
       throw new Error(nativeText('rejectNestedRoot'))
     }
-    if (path.resolve(previousRoot) === nextRoot && isAppDbOpen()) return nextRoot
+    const previousIdentity = activeRootIdentity
+    let canCopy = false
+    if (isAppDbOpen()) {
+      try {
+        requireStorageRoot()
+        canCopy = true
+      } catch {
+        if (previousRoot === nextRoot) throw new Error(nativeText('storageDisconnected'))
+      }
+    }
+    if (previousRoot === nextRoot && canCopy) return nextRoot
 
     await ensureDir(nextRoot)
-    const canCopy = isAppDbOpen()
+    const nextIdentity = storageIdentity(nextRoot)
     closeAppDb()
     try {
       // 대상에 기존 데이터가 있으면 덮어쓰지 않는다. 비어 있으면 현재 데이터베이스, 프로젝트, 에셋을 옮긴다.
       if (canCopy) await copyMissingRootContents(previousRoot, nextRoot)
       await openAppDb(nextRoot)
-      activeRoot = nextRoot
       await saveStorageRoot(nextRoot)
+      activeRoot = nextRoot
+      activeRootIdentity = nextIdentity
       storageRecovery = null
       return nextRoot
     } catch (error) {
       activeRoot = previousRoot
+      activeRootIdentity = previousIdentity
       closeAppDb()
-      await openAppDb(previousRoot).catch(() => closeAppDb())
+      if (canCopy) {
+        try {
+          await openAppDb(requireStorageRoot())
+        } catch {
+          closeAppDb()
+        }
+      }
       throw error
     }
   })
@@ -610,13 +648,16 @@ app.whenReady().then(async () => {
   ipcMain.handle('desktop:getVersion', () => app.getVersion())
   ipcMain.handle('desktop:kvGet', (_e, key: string) => {
     if (!isAppDbOpen()) throw new Error('설정 데이터베이스를 열지 못했습니다.')
+    const root = requireStorageRoot()
     const name = String(key || '')
-    return name === 'settings' ? readSettings(currentRoot()) : kvGet(name)
+    return name === 'settings' ? readSettings(root) : kvGet(name)
   })
   ipcMain.handle('desktop:backupSettings', async (_e, raw: string) => {
     const hash = createHash('sha256').update(raw).digest('hex')
-    const backup = path.join(currentRoot(), `settings.broken-${hash}.json`)
+    const root = requireStorageRoot()
     await waitForSettingsKey()
+    if (requireStorageRoot() !== root) throw new Error(nativeText('storageDisconnected'))
+    const backup = path.join(root, `settings.broken-${hash}.json`)
     const encrypted = encodeSettings(raw)
     try {
       await fs.writeFile(backup, encrypted, { flag: 'wx', mode: 0o600 })
@@ -628,15 +669,20 @@ app.whenReady().then(async () => {
     }
     return backup
   })
-  ipcMain.handle('desktop:kvSet', (_e, key: string, value: string) => {
+  ipcMain.handle('desktop:kvSet', async (_e, key: string, value: string) => {
     const name = String(key || '')
     const raw = String(value ?? '')
-    if (name === 'settings') return writeSettings(currentRoot(), raw)
-    else kvSet(name, raw)
+    const root = requireStorageRoot()
+    if (name === 'settings') {
+      await waitForSettingsKey()
+      if (requireStorageRoot() !== root) throw new Error(nativeText('storageDisconnected'))
+      return writeSettings(root, raw)
+    }
+    kvSet(name, raw)
   })
 
   ipcMain.handle('desktop:ensureProjectDir', async (_e, name: string, id: string) => {
-    const dir = path.join(currentRoot(), slugName(name, id))
+    const dir = path.join(requireStorageRoot(), slugName(name, id))
     await ensureDir(path.join(dir, 'assets', 'images'))
     await ensureDir(path.join(dir, 'assets', 'videos'))
     await ensureDir(path.join(dir, 'assets', 'audio'))
@@ -646,8 +692,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('desktop:listProjectDirs', async () => {
     if (!isAppDbOpen()) return []
-    const root = currentRoot()
-    await ensureDir(root)
+    const root = requireStorageRoot()
     const names = await fs.readdir(root, { withFileTypes: true })
     const out: string[] = []
     for (const d of names) {
@@ -663,7 +708,9 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.handle('desktop:writeText', async (_e, filePath: string, text: string, atomic?: boolean) => {
+    requireStorageFor(filePath)
     await ensureDir(path.dirname(filePath))
+    requireStorageFor(filePath)
     if (!atomic) return fs.writeFile(filePath, text, 'utf8')
     const stat = await fs.lstat(filePath).catch(error => {
       if (error.code !== 'ENOENT') throw error
@@ -686,13 +733,16 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.handle('desktop:writeBuffer', async (_e, filePath: string, data: ArrayBuffer) => {
+    requireStorageFor(filePath)
     await ensureDir(path.dirname(filePath))
+    requireStorageFor(filePath)
     await fs.writeFile(filePath, Buffer.from(data))
   })
 
   ipcMain.handle('desktop:exists', async (_e, filePath: string) => existsSync(filePath))
 
   ipcMain.handle('desktop:remove', async (_e, filePath: string) => {
+    requireStorageFor(filePath)
     await fs.rm(filePath, { recursive: true, force: true })
   })
 
@@ -742,7 +792,7 @@ app.whenReady().then(async () => {
       })
       if (res.canceled || !res.filePaths.length) return []
 
-      const inbox = path.join(currentRoot(), 'inbox')
+      const inbox = path.join(requireStorageRoot(), 'inbox')
       await ensureDir(inbox)
       const out: Array<{ name: string; mime: string; data: ArrayBuffer }> = []
       for (const src of res.filePaths) {
@@ -1113,7 +1163,7 @@ app.whenReady().then(async () => {
       try {
         sharedSecret = decryptSecret(encryptedSharedSecret)
       } catch {
-        return { kind: 'grpcSecret' }
+        return { kind: 'grpcSecretUnreadable' }
       }
     }
     const owner = sender.id
