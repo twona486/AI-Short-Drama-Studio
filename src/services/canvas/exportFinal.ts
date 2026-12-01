@@ -3,16 +3,17 @@
  */
 
 import { t as translate } from '@/i18n'
-import { exportVideo, probeMedia, trimTimelineBySpeech } from '@/services/ffmpeg'
+import { exportVideo, trimTimelineBySpeech } from '@/services/ffmpeg'
+import type { RealEsrganExport } from '@/services/ffmpeg/realEsrgan'
 import { useAssetsStore, useProjectStore } from '@/stores'
 import { canBuildExport, resolveExportCaptionCues, clipAudioSelection, ensureTimelineFromShots, timelineClipAssetId } from '@/utils/timeline'
 import type { AspectRatio } from '@/types'
-import { aspectToSize } from '@/utils/aspect'
+import { finalExportSize } from '@/utils/exportSize'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
 export async function generateFinalCut(
   onProgress?: (msg: string) => void,
-  options?: { aspect: AspectRatio; scale: number; replacePrevious: boolean }
+  options?: { aspect: AspectRatio; scale: number; replacePrevious: boolean; finishing?: RealEsrganExport }
 ) {
   const project = useProjectStore()
   const assets = useAssetsStore()
@@ -46,6 +47,9 @@ export async function generateFinalCut(
     })
   }
   if (mediaMap.size === 0) throw new Error('사용 가능한 스토리보드 자료가 없습니다.')
+
+  const finishing = options?.finishing
+  finishing?.signal.throwIfAborted()
 
   let working = timeline
   if (digitalHuman && p.speechWorkflow?.options.removePauses !== false) {
@@ -104,20 +108,7 @@ export async function generateFinalCut(
     if (blob) voiceoverAudioMap.set(clip.id, blob)
   }
 
-  const size = options ? aspectToSize(options.aspect) : p.settings
-  let width = Math.round(size.width * (options?.scale ?? 1) / 2) * 2
-  let height = Math.round(size.height * (options?.scale ?? 1) / 2) * 2
-  if (isSpeech && !options) {
-    for (const media of mediaMap.values()) {
-      if (media.kind !== 'video') continue
-      const info = await probeMedia(media.blob).catch(() => ({ width: 0, height: 0 }))
-      if ((info.width || 0) >= 16 && (info.height || 0) >= 16) {
-        width = info.width % 2 === 0 ? info.width : info.width - 1
-        height = info.height % 2 === 0 ? info.height : info.height - 1
-        break
-      }
-    }
-  }
+  const { width, height } = finalExportSize(options?.aspect ?? p.settings.aspectRatio, options?.scale)
   const exportTimeline = isSpeech
     ? working.map((clip) => ({ ...clip, transitionIn: 'none' as const, transitionDuration: 0 }))
     : working
@@ -147,15 +138,21 @@ export async function generateFinalCut(
     sourceAudioMap,
     voiceoverAudioMap,
     format: 'mp4',
+    finishing,
     onProgress
   })
 
+  finishing?.signal.throwIfAborted()
   onProgress?.('영상을 저장하고 있어요…')
   const asset = await assets.add(blob, 'video', 'ai-generated', {
     filename: `final_${p.name || 'cut'}_${Date.now().toString(36)}.mp4`,
     prompt: `영상 · ${p.script?.topic || p.name || ''}`,
     projectId: p.id
   })
+  if (finishing?.signal.aborted) {
+    await assets.remove(asset.id)
+    finishing.signal.throwIfAborted()
+  }
   const previousFinalId = project.current?.finalVideoAssetId
   if (project.current?.id !== p.id) throw new Error(translate('ltx.projectChanged'))
   project.setFinalVideo(asset.id)

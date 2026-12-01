@@ -1,6 +1,19 @@
 import ko from './ko'
 
 export default {
+  realEsrgan: {
+    label: 'Real-ESRGAN 后期增强',
+    hint: '将片段放大 4 倍以增强细节，再缩至导出分辨率。首次使用需要下载约 50 MB。处理 5 秒片段可能需要几分钟。',
+    lowResolution: '部分片段低于 720p 或无法确认分辨率。增强可能会降低画质。要继续导出吗？',
+    progress: '正在增强画质',
+    cancel: '取消',
+    cancelled: '已取消导出。',
+    unsupported: '此环境不支持 Real-ESRGAN。',
+    busy: '正在处理其他视频帧，请稍后重试。',
+    downloadFailed: '无法安装 Real-ESRGAN。请检查网络连接后重试。',
+    processingFailed: 'Real-ESRGAN 无法处理视频帧。请检查显卡驱动后重试。',
+  },
+  videoQuality: { draft: '草稿 · 720p', final: '最终 · 1080p' },
   productionChanges: {
     selectCharacterReference: '选择角色参考图',
     ltxSingleFrame: 'LTX 使用一张起始帧。',

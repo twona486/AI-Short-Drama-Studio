@@ -1,32 +1,19 @@
 <script setup lang="ts">
-import ParamSelect from '@/components/common/ParamSelect.vue'
 import type { VideoResolution } from '@/types'
 
 defineProps<{
-  modelValue: VideoResolution
-  compact?: boolean
+  modelValue?: VideoResolution
+  choices: VideoResolution[]
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: VideoResolution] }>()
 </script>
 
 <template>
-  <ParamSelect
-    v-if="compact"
-    :label="$t('common.resolution')"
-    width="92px"
-    :model-value="modelValue"
-    @update:model-value="emit('update:modelValue', $event as VideoResolution)"
-  >
-    <option value="768p">768p</option>
-    <option value="1080p">1080p</option>
-  </ParamSelect>
-  <div v-else class="res-seg">
-    <button type="button" :class="{ on: modelValue === '768p' }" @click="emit('update:modelValue', '768p')">
-      768p
-    </button>
-    <button type="button" :class="{ on: modelValue === '1080p' }" @click="emit('update:modelValue', '1080p')">
-      1080p
+  <div class="res-seg">
+    <button v-for="item in choices" :key="item" type="button" :class="{ on: modelValue === item }"
+      :aria-pressed="modelValue === item" @click="emit('update:modelValue', item)">
+      {{ item === '720p' ? $t('videoQuality.draft') : item === '1080p' ? $t('videoQuality.final') : item }}
     </button>
   </div>
 </template>
@@ -34,6 +21,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: VideoResolution] }>()
 <style scoped>
 .res-seg {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .res-seg button {

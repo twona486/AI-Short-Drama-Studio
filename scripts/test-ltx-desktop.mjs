@@ -416,7 +416,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
       { id: 'minji', name: 'Minji', description: 'Short hair and a blue jacket. She stays silent.', openAiTtsVoice: 'marin' },
       { id: 'jungwoo', name: 'Jungwoo', openAiTtsVoice: 'cedar' }
     ],
-    settings: { aspectRatio: '16:9', ttsVoice: 'marin' }, timeline: []
+    settings: { aspectRatio: '16:9', ttsVoice: 'marin', defaultVideoResolution: '540p' }, timeline: []
   }
   project.current.timeline = buildTimelineFromShots(project.current)
   project.current.captionSrt = toSRT(buildTimelineCaptionCues(project.current))

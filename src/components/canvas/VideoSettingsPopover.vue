@@ -73,7 +73,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer, 
             :class="{ on: item === resolution }"
             @click="emit('update:resolution', item)"
           >
-            {{ docVideoResolutionLabel(item) }}
+            {{ item === '720p' ? $t('videoQuality.draft') : item === '1080p' ? $t('videoQuality.final') : docVideoResolutionLabel(item) }}
           </button>
         </div>
       </div>

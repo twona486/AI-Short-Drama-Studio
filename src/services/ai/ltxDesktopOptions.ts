@@ -9,7 +9,7 @@ export function ltxDesktopResolution(value?: string): LtxDesktopResolution {
 }
 
 export function ltxDesktopAudioResolution(value?: string): LtxDesktopResolution {
-  return LTX_DESKTOP_AUDIO_RESOLUTIONS.find((resolution) => resolution === value) ?? '540p'
+  return LTX_DESKTOP_AUDIO_RESOLUTIONS.find((resolution) => resolution === value) ?? '720p'
 }
 
 export function ltxDesktopModel(workflowId?: string) {
