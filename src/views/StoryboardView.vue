@@ -86,7 +86,7 @@ function toggleDirecting(id: string) {
 
 function hasDirectingNotes(s: Shot) {
   return Boolean(
-    s.blocking || s.eyeline || s.screenSide || s.foreground || s.continuity || s.propFocus || s.purpose || s.shotSize
+    s.blocking || s.eyeline || s.screenSide || s.foreground || s.cameraSide || s.propState || s.continuity || s.propFocus || s.purpose || s.shotSize
   )
 }
 
@@ -529,6 +529,15 @@ function movementLabel(m: Shot['cameraMovement']): string {
                 />
               </label>
               <label class="shot-field">
+                <span>{{ $t('storyboard.cameraSide') }}</span>
+                <select class="shot-input" :value="s.cameraSide ?? ''" :disabled="editing !== s.id"
+                  @change="updateField(s.id, 'cameraSide', ($event.target as HTMLSelectElement).value || undefined)">
+                  <option value="">—</option>
+                  <option value="forward">{{ $t('storyboard.cameraSideForward') }}</option>
+                  <option value="reverse">{{ $t('storyboard.cameraSideReverse') }}</option>
+                </select>
+              </label>
+              <label class="shot-field">
                 <span>{{ $t('storyboard.continuity') }}</span>
                 <textarea
                   class="shot-input"
@@ -537,6 +546,16 @@ function movementLabel(m: Shot['cameraMovement']): string {
                   :readonly="editing !== s.id"
                   :placeholder="$t('storyboard.continuityExample')"
                   @blur="updateField(s.id, 'continuity', ($event.target as HTMLTextAreaElement).value || undefined)"
+                />
+              </label>
+              <label class="shot-field">
+                <span>{{ $t('storyboard.propState') }}</span>
+                <textarea
+                  class="shot-input"
+                  rows="2"
+                  :value="s.propState ?? ''"
+                  :readonly="editing !== s.id"
+                  @blur="updateField(s.id, 'propState', ($event.target as HTMLTextAreaElement).value || undefined)"
                 />
               </label>
               <label class="shot-field">

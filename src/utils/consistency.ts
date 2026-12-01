@@ -252,16 +252,18 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   const otherCharacterSheets = new Set((project.subjects ?? []).map(subject => subject.designSheetAssetId))
   const omitted = new Set(shot.omittedRefAssetIds ?? [])
   const entries = new Map<ID, string>()
-  if (scene?.plateAssetId) entries.set(scene.plateAssetId, `scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
+  const reverse = shot.cameraSide === 'reverse'
+  const plateId = reverse ? scene?.reversePlateAssetId : scene?.plateAssetId
+  if (plateId && scene) entries.set(plateId, `${reverse ? 'reverse ' : ''}scene anchor for "${scene.name}"; preserve its space and lighting in a single frame`)
   for (const person of openingFrameCast(shot, project)) {
     const id = person.designSheetAssetId
     if (id && !omitted.has(id) && !entries.has(id)) entries.set(id, `identity reference for "${person.name}"`)
   }
-  const characterCount = entries.size - Number(Boolean(scene?.plateAssetId))
+  const characterCount = entries.size - Number(Boolean(plateId))
   base.ids.forEach((id, index) => {
-    if (!entries.has(id) && !otherCharacterSheets.has(id)) entries.set(id, base.labels[index])
+    if (!entries.has(id) && !otherCharacterSheets.has(id) && !(reverse && id === scene?.plateAssetId)) entries.set(id, base.labels[index])
   })
-  return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(scene?.plateAssetId) }
+  return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(plateId) }
 }
 
 function packShotRefs(

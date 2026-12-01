@@ -1480,6 +1480,7 @@ export default {
     "transcodeFailed": "자른 이미지를 변환하지 못했습니다."
   },
   "nodeInspector": {
+    "reverseScenePlate": "역방향 장면 기준 이미지",
     "actualImagePrompt": "이미지 생성 요청 프롬프트",
     "actualVideoPrompt": "영상 생성 요청 프롬프트",
     "anchorExample": "엘리베이터 문, 안내 데스크, 가스레인지 등 카메라에 담을 수 있는 사물",
@@ -2389,6 +2390,10 @@ export default {
     "production": "제작 과정"
   },
   "storyboard": {
+    "cameraSide": "배경을 보는 방향",
+    "cameraSideForward": "정방향",
+    "cameraSideReverse": "역방향",
+    "propState": "소품 소유와 전달",
     "screenSide": "화면 왼쪽·오른쪽",
     "foreground": "전경의 대화 상대",
     "shotDurationWarning": "이 샷은 {duration}초이고 현재 영상 연결은 최대 {max}초까지 지원해요. 대사와 동작을 유지하려면 현재 연결로 스토리보드를 다시 추출해 샷을 나눠 주세요.",

@@ -1210,6 +1210,7 @@ export default {
     "transcodeFailed": "裁剪转码失败"
   },
   "nodeInspector": {
+    "reverseScenePlate": "反向场景参考图",
     "actualImagePrompt": "实际出图提示词",
     "actualVideoPrompt": "实际出视频提示词",
     "anchorExample": "电梯门、接待台、锅灶……摄像能对着的实物",
@@ -2116,6 +2117,10 @@ export default {
     "production": "制作流程"
   },
   "storyboard": {
+    "cameraSide": "背景视角",
+    "cameraSideForward": "正向",
+    "cameraSideReverse": "反向",
+    "propState": "道具归属与交接",
     "screenSide": "画面左右",
     "foreground": "前景中的对话对象",
     "anchor": "主锚",

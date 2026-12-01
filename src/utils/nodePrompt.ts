@@ -331,7 +331,7 @@ export function shotFrameSendPrompt(
       ? shot.startFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).start
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
   const direction = which === "start" ? openingDirection(shot) : ""
-  return ensureStyleLock([raw, direction].filter(Boolean).join("\n"), project)
+  return ensureStyleLock(direction && !raw.includes(direction) ? `${raw}\n${direction}` : raw, project)
 }
 
 function hasStoredPrompt(value: string | undefined): boolean {

@@ -329,6 +329,7 @@ export interface StoryboardShot {
   cameraSide?: Shot['cameraSide']
   continuity?: string
   propFocus?: string
+  propState?: string
 }
 
 export interface StoryboardResult {
@@ -997,7 +998,7 @@ ${dialogue}
 Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","foreground":"named partner and edge occupied by their soft shoulder or back of head, or empty","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","foreground":"named partner and edge occupied by their soft shoulder or back of head, or empty","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
@@ -3038,6 +3039,7 @@ export function normalizeStoryboard(
       ...(options.cutProfile?.strategy === 'coverage' ? {
         angle: optStr(s?.angle),
         screenSide: optStr(s?.screenSide),
+        propState: optStr(s?.propState),
         foreground: optStr(s?.foreground),
         cameraSide: s?.cameraSide === 'reverse' || s?.cameraSide === 'forward' ? s.cameraSide : undefined
       } : {}),
@@ -3242,6 +3244,7 @@ export function storyboardToShots(
     ...(s.cameraSide ? { cameraSide: s.cameraSide } : {}),
     continuity: s.continuity,
     propFocus: s.propFocus,
+    ...(s.propState ? { propState: s.propState } : {}),
     status: s.status || 'draft'
   }))
 }

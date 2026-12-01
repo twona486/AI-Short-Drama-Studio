@@ -120,6 +120,8 @@ export interface Shot {
   continuity?: string
   /** 현재 샷의 주요 소품과 상태. */
   propFocus?: string
+  /** 샷 시작의 소품 소유와 상태, 샷 안의 전달 시점과 종료 상태. */
+  propState?: string
   /**
    * 동일한 샷의 시작, 동작, 반응, 종료를 담은 흑백 6컷 스토리 개요판.
    * 이미지에서는 구도를, 영상에서는 동작 순서를 참조한다.
@@ -513,6 +515,7 @@ export interface Scene {
   props?: string
   /** 4컷 배경 기준 이미지. */
   plateAssetId?: ID
+  reversePlateAssetId?: ID
   /** 이 장면의 샷을 편집할 때 사용하는 와이드 마스터 프레임. */
   masterFrameAssetId?: ID
   /** 사용자가 이 장면의 시작 프레임에 마스터를 사용하도록 설정했는지 여부. */

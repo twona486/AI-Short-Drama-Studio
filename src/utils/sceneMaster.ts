@@ -5,9 +5,10 @@ export function activeSceneMasterId(scene?: Scene) {
 }
 
 export function openingDirection(shot: Shot): string {
-  if (!shot.cameraSide && !shot.screenSide && !shot.foreground) return ''
+  if (!shot.cameraSide && !shot.screenSide && !shot.foreground && !shot.propState) return ''
   return [
     shot.blocking && `Opening positions: ${shot.blocking}.`,
+    shot.propState && `Opening props: use only the opening owner and placement from these notes. Apply later handoffs only after the opening frame: ${shot.propState}.`,
     shot.eyeline && `Eyelines: ${shot.eyeline}.`,
     shot.screenSide && `Screen positions: ${shot.screenSide}. Keep the established left and right.`,
     'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',

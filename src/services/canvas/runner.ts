@@ -508,17 +508,17 @@ export async function generateScenePropSheet(
 
 const pendingScenePlates = new Map<string, ReturnType<typeof renderScenePlate>>()
 
-export function generateScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal) {
+export function generateScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal, reverse = false) {
   const projectId = useProjectStore().current?.id
-  const key = JSON.stringify([projectId, scn.id])
+  const key = JSON.stringify([projectId, scn.id, reverse])
   const existing = pendingScenePlates.get(key)
   if (existing) return existing
-  const pending = renderScenePlate(scn, onProgress, signal).finally(() => pendingScenePlates.delete(key))
+  const pending = renderScenePlate(scn, onProgress, signal, reverse).finally(() => pendingScenePlates.delete(key))
   pendingScenePlates.set(key, pending)
   return pending
 }
 
-async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal) {
+async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) | undefined, signal: AbortSignal | undefined, reverse: boolean) {
   ensureNotCancelled(signal)
   const project = useProjectStore()
   const assets = useAssetsStore()
@@ -528,8 +528,23 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
   const look = lookFromScript(project.current.script)
   const style = look.style
   const extras = await extraRefBlobs(latest.referenceAssetIds, `Reference for ${latest.name}. Match the spatial layout and lighting exactly.`)
-  const prompt = sceneSendPrompt(latest, project.current)
-  if (!latest.platePrompt?.trim()) {
+  const forward = reverse
+    ? await tryLoadRefImageBlob(latest.plateAssetId) ||
+      await tryLoadRefImageBlob((await generateScenePlate(latest, onProgress, signal)).id)
+    : undefined
+  ensureNotCancelled(signal)
+  if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
+  if (reverse && !forward) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
+  if (forward) {
+    extras.blobs.unshift(forward)
+    extras.labels.unshift('forward view of this location; preserve layout and light, change viewing direction')
+  }
+  const prompt = reverse ? [
+    `Create one unoccupied location reference of ${latest.name} looking in the opposite direction from the wide view in Image 1, as seen by the reverse shot on the same side of a dialogue axis.`,
+    [latest.description, latest.lighting].filter(Boolean).join('. '),
+    'Retain the architecture, floor, materials, time and lighting. Show what is behind the forward camera, with a different background landmark and vanishing point. Do not mirror the reference or repeat its main anchor. No people, temporary story props or panels.'
+  ].join(' ') : sceneSendPrompt(latest, project.current)
+  if (!reverse && !latest.platePrompt?.trim()) {
     project.updateScene(latest.id, { platePrompt: prompt })
   }
   onProgress?.(extras.blobs.length ? translate('canvasRunner.generateSceneWithRefs', { count: extras.blobs.length }) : translate('canvasRunner.generateScene'))
@@ -550,7 +565,7 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
     onProgress
   )
   const asset = await assets.add(result.blob, 'image', 'ai-generated', {
-    filename: `anchors_${latest.name}_${Date.now().toString(36)}`,
+    filename: `anchors_${latest.name}_${reverse ? 'reverse_' : ''}${Date.now().toString(36)}`,
     prompt,
     projectId
   })
@@ -559,7 +574,7 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
   if (!quality.passed) throw new Error(`장면 기준 이미지 파일이 유효하지 않습니다. ${quality.issues.join(uiPunctuation.semicolon)}`)
   await saveGeneratedImageToSharedLibrary(result.blob, 'scene', asset.filename, prompt, onProgress)
   if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
-  project.updateScene(latest.id, {
+  project.updateScene(latest.id, reverse ? { reversePlateAssetId: asset.id } : {
     plateAssetId: asset.id,
     plateHistoryIds: pushHistory(latest.plateAssetId, asset.id, latest.plateHistoryIds)
   })
@@ -744,27 +759,13 @@ async function renderSceneMaster(scene: Scene, p: Project, onProgress?: (msg: st
   const project = useProjectStore()
   const plate = await tryLoadRefImageBlob(scene.plateAssetId) || await tryLoadRefImageBlob((await generateScenePlate(scene, onProgress, signal)).id)
   if (!plate) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
-  const shots = p.shots.filter(shot => sceneAssetForShot(shot, p)?.id === scene.id).sort((a, b) => a.index - b.index)
-  const castIds = new Set(shots.flatMap(shot => openingFrameCast(shot, p).map(subject => subject.id)))
-  const cast = (p.subjects ?? []).filter(subject => castIds.has(subject.id))
   const model = imageModelForProject(p.pipelineMode)
-  const limit = imageReferenceLimit(model)
   const blobs = [plate]
   const labels = ["scene anchor for space and lighting"]
-  for (const subject of cast) {
-    if (blobs.length >= limit) break
-    const blob = await tryLoadRefImageBlob(subject.designSheetAssetId)
-    if (!blob) continue
-    blobs.push(blob)
-    labels.push(`identity reference for ${subject.name}`)
-  }
-  const wide = shots.find(shot => /wide|establishing|two.shot|와이드|투샷|全景|双人/i.test(shot.shotSize || "")) ?? shots[0]
   const prompt = [
-    `Create one continuous cinematic wide establishing still of ${scene.name}. Show the full layout and all named cast together, preserving the location and lighting in Image 1. Do not reproduce its panels.`,
+    `Create one cinematic wide establishing still of ${scene.name} as an empty stage. Preserve the location and lighting in Image 1 without reproducing its panels.`,
     [scene.description, scene.mainAnchor, scene.lighting].filter(Boolean).join(". "),
-    cast.length && `Cast: ${cast.map(person => `${person.name} (${person.description})`).join(", ")}.`,
-    wide?.blocking && `Blocking: ${wide.blocking}.`,
-    "Give each character a distinct position. Keep a single instance of each person and each story prop."
+    "Show the available space for staging. Leave out people, masks, handheld items and other temporary story props."
   ].filter(Boolean).join(" ")
   const aspectRatio = p.settings?.aspectRatio ?? "16:9"
   const size = imageGenSize("shot", aspectRatio)
@@ -792,8 +793,9 @@ async function ensureOpeningScene(shot: Shot, p: Project, onProgress?: (msg: str
   if (!usesSceneOpening(shot, p)) return p
   const project = useProjectStore()
   const scene = sceneAssetForShot(shot, p)
-  if (scene && !(await tryLoadRefImageBlob(scene.plateAssetId))) {
-    await generateScenePlate(scene, onProgress, signal)
+  const reverse = shot.cameraSide === 'reverse'
+  if (scene && !(await tryLoadRefImageBlob(reverse ? scene.reversePlateAssetId : scene.plateAssetId))) {
+    await generateScenePlate(scene, onProgress, signal, reverse)
   }
   ensureNotCancelled(signal)
   if (project.current?.id !== p.id) throw new DOMException(translate("ltx.projectChanged"), "AbortError")
@@ -816,7 +818,7 @@ async function collectFrameRefBlobs(
   const anchored = opening && usesSceneOpening(shot, project)
   const limit = anchored ? imageReferenceLimit(imageModelForProject(project.pipelineMode)) : 8
   const bundle = anchored ? collectOpeningFrameRefs(shot, project) : videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
-  if (anchored && sceneMasterAvailable(project)) {
+  if (anchored && shot.cameraSide !== 'reverse' && sceneMasterAvailable(project)) {
     const id = activeSceneMasterId(sceneAssetForShot(shot, project))
     if (id) {
       bundle.ids.unshift(id)
@@ -2551,6 +2553,7 @@ function mergeSceneAssets(next: Scene[], prev: Scene[]): Scene[] {
     ...fresh,
     id: old.id,
     plateAssetId: old.plateAssetId,
+    reversePlateAssetId: old.reversePlateAssetId,
     plateHistoryIds: old.plateHistoryIds,
     propSheetAssetId: old.propSheetAssetId,
     propSheetHistoryIds: old.propSheetHistoryIds,

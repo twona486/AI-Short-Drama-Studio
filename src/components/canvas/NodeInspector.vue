@@ -147,6 +147,16 @@ function removeInspectorRef(id: ID) {
   toast.success(translate('common.referenceRemoved'))
 }
 
+const reversePlatePreview = ref("")
+watch(() => scene.value?.reversePlateAssetId, async (id, _previous, onCleanup) => {
+  reversePlatePreview.value = ""
+  if (!id) return
+  let active = true
+  onCleanup(() => { active = false })
+  const url = await assets.getUrl(id)
+  if (active) reversePlatePreview.value = url || ""
+}, { immediate: true })
+
 const masterPreview = ref("")
 const generatingMaster = ref(false)
 const canGenerateMaster = computed(() => !!project.current && sceneMasterAvailable(project.current))
@@ -992,6 +1002,13 @@ async function optimizeVideoPrompt() {
       </template>
 
       <template v-else-if="node.type === 'scene' && scene">
+        <button v-if="reversePlatePreview" class="prev" type="button"
+          @click="openLightbox(reversePlatePreview, 'image', $t('nodeInspector.reverseScenePlate'))">
+          <div class="prev-frame" style="aspect-ratio: 16 / 9">
+            <img :src="reversePlatePreview" :alt="$t('nodeInspector.reverseScenePlate')" />
+          </div>
+          <span>{{ $t('nodeInspector.reverseScenePlate') }}</span>
+        </button>
         <template v-if="canGenerateMaster || masterPreview || scene.useMasterFrame">
           <label>{{ $t("nodeInspector.sceneMaster") }}</label>
           <button v-if="masterPreview" class="prev" type="button" @click="openLightbox(masterPreview, 'image', $t('nodeInspector.sceneMaster'))">
