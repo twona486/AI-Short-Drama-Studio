@@ -995,7 +995,9 @@ async function optimizeVideoPrompt() {
         <template v-if="canGenerateMaster || masterPreview || scene.useMasterFrame">
           <label>{{ $t("nodeInspector.sceneMaster") }}</label>
           <button v-if="masterPreview" class="prev" type="button" @click="openLightbox(masterPreview, 'image', $t('nodeInspector.sceneMaster'))">
-            <div class="prev-frame"><img :src="masterPreview" :alt="$t('nodeInspector.sceneMaster')" /></div>
+            <div class="prev-frame" :style="{ aspectRatio: cssAspectRatio(project.current?.settings.aspectRatio ?? '16:9') }">
+              <img :src="masterPreview" :alt="$t('nodeInspector.sceneMaster')" />
+            </div>
             <span>{{ $t("common.fullImage") }}</span>
           </button>
           <label class="check">
