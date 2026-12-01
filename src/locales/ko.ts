@@ -2816,6 +2816,7 @@ export default {
     "generatePropViewsWithRefs": "참조 이미지 {count}장으로 소품 다각도 이미지를 만들고 있어요…",
     "generateKeyPropWithRefs": "참조 이미지 {count}장으로 주요 소품 이미지를 만들고 있어요…",
     "generateSceneWithRefs": "참조 이미지 {count}장으로 장면 기준 이미지를 만들고 있어요…",
+    "openingRoleConflict": "샷 {number}의 화자와 연출 지정이 일치하지 않습니다. 시작 프레임의 배역과 좌우를 확인해 주세요.",
     "frameFailed": "샷 {number} · {frame} 생성에 실패했습니다. ({reason})",
     "invalidFrame": "{frame} 파일을 사용할 수 없습니다({reason}).",
     "regenerated": "기존 캐릭터 참조 이미지로 샷 {number}을 다시 생성했어요.",

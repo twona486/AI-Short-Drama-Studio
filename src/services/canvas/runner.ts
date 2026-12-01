@@ -1,4 +1,4 @@
-import { activeSceneMasterId, sceneMasterEditPrompt } from "@/utils/sceneMaster"
+import { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
@@ -55,14 +55,14 @@ import { blobToChatImageUrl, callLLM } from '@/services/ai/client'
 import { stripReasoningLeak } from '@/utils/jsonRepair'
 import { resolveImageAdapter } from '@/services/ai/adapters'
 import { openAiLipSyncLines, openAiShotSpeech, shotSpeakerSubject } from '@/services/ai/shotSpeech'
-import { DRAW_THINGS_PROVIDER, DrawThingsStopRequest } from '@/services/ai/drawThingsOptions'
+import { DRAW_THINGS_PROVIDER, DrawThingsStopRequest, drawThingsReferenceCapability, isDrawThingsGrpc } from '@/services/ai/drawThingsOptions'
 import { observeMediaPrompts } from '@/services/ai/mediaPromptObserver'
 import { getAIMode, getImageConfig, getVideoConfig, imageModelForProject, projectImageProfileId, getVideoPromptStyle, getTtsConfig } from '@/services/ai/runtime'
 import { pickDocImageResolution } from '@/services/ai/modelOptions'
 import { elevenLabsModel } from '@/services/ai/elevenLabsTts'
 import { elevenLabsShotSpeech } from '@/services/ai/shotSpeech'
 import { importedDirectorPrefix } from '@/services/settings/directorSkill'
-import { openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
+import { resolveOpeningRoles, openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
@@ -528,13 +528,21 @@ async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) 
   const look = lookFromScript(project.current.script)
   const style = look.style
   const extras = await extraRefBlobs(latest.referenceAssetIds, `Reference for ${latest.name}. Match the spatial layout and lighting exactly.`)
-  const forward = reverse
+  const imageConfig = getImageConfig()
+  const drawThingsCanDrawWithoutRefs = imageConfig.provider === DRAW_THINGS_PROVIDER &&
+    drawThingsReferenceCapability(imageConfig.model, isDrawThingsGrpc(imageConfig.baseUrl))?.min === 0
+  const textOnlyReverse = reverse && Boolean(latest.reverseView?.trim()) && drawThingsCanDrawWithoutRefs
+  if (textOnlyReverse) {
+    extras.blobs.length = 0
+    extras.labels.length = 0
+  }
+  const forward = reverse && !textOnlyReverse
     ? await tryLoadRefImageBlob(latest.plateAssetId) ||
       await tryLoadRefImageBlob((await generateScenePlate(latest, onProgress, signal)).id)
     : undefined
   ensureNotCancelled(signal)
   if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
-  if (reverse && !forward) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
+  if (reverse && !textOnlyReverse && !forward) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
   if (forward) {
     extras.blobs.unshift(forward)
     extras.labels.unshift('forward view for material, architecture and lighting only; replace the camera direction and composition')
@@ -543,8 +551,9 @@ async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) 
     `Create one unoccupied location reference of ${latest.name} from the reverse dialogue angle.`,
     latest.reverseView?.trim() || 'Look obliquely across the location toward its opposite boundary. Frame an edge of the space in foreground and reveal a different background landmark across it, with a new vanishing point.',
     latest.lighting && `Match the time and lighting: ${latest.lighting}.`,
-    'Rebuild the background from the new camera position. Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition. Output one continuous empty view without the reference sheet’s titles, labels, panel dividers or borders.'
-  ].join(' ') : sceneSendPrompt(latest, project.current)
+    forward && 'Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition.',
+    'Output a single continuous empty landscape edge to edge, with no people, text, logos, subtitles, titles, labels, legends, panel dividers, borders or layout graphics.'
+  ].filter(Boolean).join(' ') : sceneSendPrompt(latest, project.current)
   if (!reverse && !latest.platePrompt?.trim()) {
     project.updateScene(latest.id, { platePrompt: prompt })
   }
@@ -873,8 +882,13 @@ async function renderShotFrame(
   if (!project.current) throw new Error('열려 있는 프로젝트가 없습니다.')
   const projectId = project.current.id
   const editsMaster = which === "start" && labels[0] === SCENE_MASTER_REF_LABEL
+  const roles = which === 'start' ? resolveOpeningRoles(shot, project.current.subjects ?? []) : undefined
+  if (roles?.conflict) {
+    onProgress?.(translate('canvasRunner.openingRoleConflict', { number: shot.index + 1 }))
+  }
+  const castDirection = editsMaster ? openingCastDirection(shot, project.current, frameContext?.referenceIds) : ''
   const prompt = editsMaster
-    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name))
+    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground))
     : frameContext?.prompt ?? shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')

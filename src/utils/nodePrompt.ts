@@ -22,9 +22,10 @@ import {
   packVideoRefEntries,
   sceneForShot,
   shotRefRoster,
+  resolveOpeningRoles,
   subjectsForShot
 } from '@/utils/consistency'
-import { openingDirection } from './sceneMaster'
+import { openingCastDirection, openingDirection } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
@@ -300,15 +301,24 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const keyProps = shot.propFocus && !isPlaceholderSpokenLine(shot.propFocus) ? `Key props: ${shot.propFocus}.` : ''
   const aspect = `Use exactly a ${ar} aspect ratio for the entire image.`
   const still = 'Output a single complete still. Avoid panels, collages, numbering, text, and dialogue subtitles. Preserve any explicitly requested Korean on-screen text verbatim.'
+  const roles = resolveOpeningRoles(shot, project.subjects ?? [])
+  const directedClose = Boolean(roles?.focus && roles.foreground)
+  const ensemble = Boolean(shot.openingRoles && roles?.left && roles.right && !directedClose)
+  const openingText = (text: string) => ensemble
+    ? text.split(/(?<=[.!?。！？])\s+/u).filter(sentence =>
+      !/\b(?:crowd|procession|passersby|extras)\b|군중|행렬|人群|队伍/i.test(sentence)).join(' ')
+    : text
+  const startState = directedClose ? '' : openingText(start)
+  const startVisual = directedClose ? '' : openingText(openingVisual)
   const startPrompt = [
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
-    start ? `Opening state: ${start}.` : '',
-    openingVisual && (!shot.cameraSide || start !== openingVisual) ? `Visual reference: ${openingVisual}.` : '',
+    startState ? `Opening state: ${startState}.` : '',
+    startVisual && (!shot.cameraSide || startState !== startVisual) ? `Visual reference: ${startVisual}.` : '',
     ...common,
-    castLine(true),
-    ...framing,
-    !shot.propState && keyProps,
+    !directedClose && !shot.openingRoles && castLine(true),
+    ...(directedClose || ensemble ? framing.slice(0, 1) : framing),
+    !shot.propState && !shot.openingProps && keyProps,
     aspect,
     'Show the characters in their initial posture and expression, ready for the motion to start from this frame.',
     still
@@ -345,7 +355,11 @@ export function shotFrameSendPrompt(
     which === 'start'
       ? shot.startFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).start
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
-  const direction = which === "start" ? openingDirection(shot) : ""
+  const roles = which === 'start' ? resolveOpeningRoles(shot, project.subjects ?? []) : undefined
+  const direction = which === 'start' ? [
+    openingDirection(shot, Boolean((roles?.focus && roles.foreground) || (shot.openingRoles && roles?.left && roles.right))),
+    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids)
+  ].filter(Boolean).join('\n') : ''
   return ensureStyleLock(direction && !raw.includes(direction) ? `${raw}\n${direction}` : raw, project)
 }
 

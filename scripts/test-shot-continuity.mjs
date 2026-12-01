@@ -11,9 +11,9 @@ const vite = await createServer({
 after(() => vite.close())
 
 const { ltxShotPrompt, ltxLipSyncPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
-const { collectOpeningFrameRefs, collectShotKeyframeRefIds } = await vite.ssrLoadModule("/src/utils/consistency.ts")
+const { collectOpeningFrameRefs, collectShotKeyframeRefIds, resolveOpeningRoles } = await vite.ssrLoadModule("/src/utils/consistency.ts")
 const { activeSceneMasterId, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
-const { defaultShotFramePrompts } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
+const { defaultShotFramePrompts, shotFrameSendPrompt } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
   const prompt = ltxShotPrompt({
@@ -151,4 +151,51 @@ test("시작 소품 상태가 있으면 인물 참조의 소품 설명을 시작
   assert.match(start, /Cast in frame: Haru\./)
   assert.doesNotMatch(start, /fox mask/)
   assert.match(end, /White shirt with a fox mask/)
+})
+
+test("잘못 지정된 초점과 전경을 대사의 화자 및 상대 참조에 맞춰 시작 프롬프트로 보냅니다", () => {
+  const subjects = [
+    { id: "nagi", name: "Nagi", wardrobe: "white kimono", designSheetAssetId: "nagi-sheet" },
+    { id: "haru", name: "Haru", wardrobe: "white open-collar shirt and black trousers", designSheetAssetId: "haru-sheet" }
+  ]
+  const project = {
+    pipelineMode: "original", subjects, shots: [], settings: { aspectRatio: "16:9" },
+    scenes: [{ id: "bridge", name: "Bridge", reversePlateAssetId: "water" }]
+  }
+  const shot = {
+    id: "shot", index: 0, sceneId: "bridge", shotSize: "close-up", cameraSide: "reverse",
+    subjectIds: ["nagi", "haru"], voiceover: "Haru: Wait.", visualPrompt: "Put Nagi in sharp focus.",
+    openingRoles: { focusId: "nagi", foregroundId: "haru", leftId: "haru", rightId: "nagi" },
+    openingProps: [{ name: "fox mask", ownerId: "nagi", placement: "held out of frame" }],
+    propState: "Haru holds the mask."
+  }
+  const roles = resolveOpeningRoles(shot, subjects)
+  assert.equal(roles.conflict, true)
+  assert.equal(roles.focus.id, "haru")
+  assert.equal(roles.foreground.id, "nagi")
+  const { ids } = collectOpeningFrameRefs(shot, project)
+  assert.deepEqual(ids, ["water", "haru-sheet", "nagi-sheet"])
+  const prompt = shotFrameSendPrompt(shot, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(prompt, /Character A is Haru.*Image 2.*screen left.*sharp focus.*white open-collar shirt/)
+  assert.match(prompt, /Character B is Nagi.*Image 3.*screen right.*blurred foreground.*white kimono/)
+  assert.match(prompt, /fox mask: Character B, held out of frame/)
+  assert.match(prompt, /exactly 2 specified characters/)
+  assert.doesNotMatch(prompt, /Put Nagi in sharp focus|Haru holds the mask/)
+  const reaction = resolveOpeningRoles({
+    ...shot, openingRoles: { ...shot.openingRoles, reaction: true }
+  }, subjects)
+  assert.equal(reaction.conflict, false)
+  assert.equal(reaction.focus.id, "nagi")
+  const hidden = shotFrameSendPrompt({
+    ...shot, openingProps: [{ ...shot.openingProps[0], visible: false }]
+  }, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(hidden, /empty hands and no visible story props/)
+  assert.doesNotMatch(hidden, /fox mask/)
+  const wide = shotFrameSendPrompt({
+    ...shot, shotSize: "wide", voiceover: "", foreground: "", visualPrompt: "The bridge at dusk. A procession forms behind them.",
+    openingRoles: { leftId: "haru", rightId: "nagi" }
+  }, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(wide, /exactly 2 specified characters/)
+  assert.match(wide, /The bridge at dusk/)
+  assert.doesNotMatch(wide, /A procession forms/)
 })

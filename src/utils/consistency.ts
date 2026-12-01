@@ -234,9 +234,43 @@ export function collectShotKeyframeRefIds(shot: Shot, project: Project): ShotRef
   return packShotRefs(shot, project, { includeBoard: false, includeProps: true, max: 8 })
 }
 
+export function resolveOpeningRoles(shot: Pick<Shot, 'openingRoles' | 'openingProps' | 'cameraSide' | 'screenSide' | 'foreground' | 'voiceover' | 'audioMode' | 'shotSize'>, subjects: Subject[]) {
+  if (!shot.openingRoles && !shot.openingProps && !shot.cameraSide) return
+  const roles = shot.openingRoles
+  const lookup = (id?: ID) => id ? matchSubject(id, subjects) : undefined
+  const roleAt = (side: RegExp) => (shot.screenSide || '').split(/[,，;；]/).flatMap(clause =>
+    side.test(clause) ? inferSubjectsFromText(clause, subjects) : [])[0]
+  const left = lookup(roles?.leftId) ?? roleAt(/\bleft\b|왼쪽|左/i)
+  const right = lookup(roles?.rightId) ?? roleAt(/\bright\b|오른쪽|右/i)
+  const close = /close.up|over.the.shoulder|클로즈업|어깨너머|特写|过肩/i.test(shot.shotSize || '')
+  const speakerLabel = shot.voiceover?.match(/^([^：:\n]{1,30})[：:]/)?.[1]
+  const speaker = shot.audioMode === 'h3-voiceover' ? undefined : lookup(speakerLabel)
+  const declaredFocus = lookup(roles?.focusId)
+  const featuredShot = close || Boolean(declaredFocus)
+  const focus = roles?.reaction ? declaredFocus : featuredShot ? speaker ?? declaredFocus : undefined
+  const describedForeground = inferSubjectsFromText(shot.foreground || '', subjects)
+  const declaredForeground = lookup(roles?.foregroundId) ??
+    (close && describedForeground.length === 1 ? describedForeground[0] : undefined)
+  const opposite = focus && (focus.id === left?.id ? right : focus.id === right?.id ? left : undefined)
+  const foreground = declaredForeground?.id === focus?.id ? opposite : declaredForeground
+  const conflict = Boolean(
+    (speaker && declaredFocus && !roles?.reaction && declaredFocus.id !== speaker.id) ||
+    (declaredForeground && declaredForeground.id === focus?.id) ||
+    (left && right && left.id === right.id) ||
+    (roles?.reaction && !declaredFocus) ||
+    (roles && [roles.focusId, roles.foregroundId, roles.leftId, roles.rightId].some(id => id && !lookup(id)))
+  )
+  return { left, right, focus, foreground, conflict }
+}
+
 export function openingFrameCast(shot: Shot, project: Project): Subject[] {
   const subjects = project.subjects ?? []
+  const roles = resolveOpeningRoles(shot, subjects)
+  if (roles?.focus && roles.foreground) return [roles.focus, roles.foreground]
   const assigned = new Set((shot.subjectIds ?? []).map(token => matchSubject(token, subjects)?.id))
+  for (const person of [roles?.focus, roles?.foreground]) {
+    if (person) assigned.add(person.id)
+  }
   const foreground = new Set(inferSubjectsFromText(shot.foreground || "", subjects).map(subject => subject.id))
   if (assigned.size && subjects.some(subject => assigned.has(subject.id))) {
     return subjects.filter(subject => assigned.has(subject.id) || foreground.has(subject.id))
@@ -264,6 +298,7 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   }
   const characterCount = entries.size - Number(Boolean(plateId))
   base.ids.forEach((id, index) => {
+    if (shot.openingProps && shotRefOwner(id, shot, project).kind === 'prop') return
     if (!entries.has(id) && !otherCharacterSheets.has(id) && id !== otherPlateId) entries.set(id, base.labels[index])
   })
   return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(plateId) }

@@ -21,6 +21,22 @@ const { normalizeStoryboard, storyboardToShots } = await vite.ssrLoadModule('/sr
 
 const redBridge = JSON.parse(readFileSync(new URL('./fixtures/red-bridge-dialogue.json', import.meta.url), 'utf8'))
 
+test('대화 추출에서 반대로 지정된 화자와 전경을 검토 대상으로 표시하고 시작 소품의 소유자를 연결합니다', () => {
+  const result = normalizeStoryboard({
+    subjects: [{ name: 'Nagi' }, { name: 'Haru', wardrobe: 'White shirt and black trousers' }],
+    shots: [{
+      title: '가지 마요', duration: 3, shotSize: 'close-up', voiceover: 'Haru: Wait.', cameraSide: 'reverse',
+      subjectNames: ['Nagi', 'Haru'], visualPrompt: 'Two students at the bridge.',
+      openingRoles: { focus: 'Nagi', foreground: 'Haru', left: 'Haru', right: 'Nagi' },
+      openingProps: [{ name: 'Fox mask', owner: 'Nagi', placement: 'off frame' }]
+    }]
+  }, { cutProfile })
+  const [shot] = storyboardToShots(result)
+  assert.equal(shot.status, 'needs-review')
+  assert.equal(shot.openingProps[0].ownerId, result.subjects.find(person => person.name === 'Nagi').id)
+  assert.match(result.subjects.find(person => person.name === 'Haru').wardrobe, /White shirt/)
+})
+
 test('커버리지의 대화 연출 필드를 샷에 보존하고 H3 시퀀스 샷에는 추가하지 않습니다', () => {
   const direction = {
     screenSide: 'Haru left, Nagi right',
