@@ -41,7 +41,7 @@ const ambientVolume = computed({
 const exporting = ref(false)
 const finishExport = ref(false)
 const canFinishExport = supportsEsrgan(window.desktop?.platform)
-const finishingController = ref<AbortController | null>(null)
+const exportController = ref<AbortController | null>(null)
 const exportSize = computed(() => finalExportSize(project.current?.settings.aspectRatio ?? '16:9'))
 const progress = ref(0)
 const progressMsg = ref('')
@@ -54,7 +54,15 @@ onMounted(async () => {
   await assets.refresh()
   ensureExportTimeline()
 })
-onUnmounted(() => finishingController.value?.abort())
+onUnmounted(() => {
+  exportController.value?.abort()
+  clearResult()
+})
+
+function clearResult() {
+  if (resultUrl.value) URL.revokeObjectURL(resultUrl.value)
+  resultUrl.value = null
+}
 
 /** 편집 단계를 거치지 않은 캔버스 프로젝트는 내보낼 수 있도록 샷에서 타임라인을 구성한다. */
 function ensureExportTimeline(silent = false) {
@@ -94,13 +102,15 @@ async function doExport() {
   exporting.value = true
   progress.value = 0
   progressMsg.value = translate('export.preparingAssets')
-  resultUrl.value = null
-  const controller = canFinishExport && finishExport.value ? new AbortController() : null
-  finishingController.value = controller
+  clearResult()
+  const controller = new AbortController()
+  const finishing = canFinishExport && finishExport.value
+  exportController.value = controller
 
   try {
     const mediaMap = new Map<string, { blob: Blob; kind: 'video' | 'image' }>()
     for (const clip of timeline.value) {
+      controller.signal.throwIfAborted()
       const shot = shots.value.find((s) => s.id === clip.shotId)
       const assetId = project.current ? timelineClipAssetId(project.current, clip) : undefined
       if (!assetId) continue
@@ -230,7 +240,8 @@ async function doExport() {
       sourceAudioMap,
       voiceoverAudioMap,
       format: format.value,
-      finishing: controller ? {
+      signal: controller.signal,
+      finishing: finishing ? {
         signal: controller.signal,
         onProgress: (percent) => {
           progressMsg.value = translate('realEsrgan.progress')
@@ -239,13 +250,13 @@ async function doExport() {
       } : undefined,
       onProgress: (msg) => {
         progressMsg.value = msg
-        if (controller) return
-        // FFmpeg가 백분율을 제공하지 않아 진행률을 추정한다.
-        progress.value = Math.min(0.95, progress.value + 0.05)
+      },
+      onPercent: (percent) => {
+        if (!finishing) progress.value = percent / 100
       }
     })
 
-    controller?.signal.throwIfAborted()
+    controller.signal.throwIfAborted()
     resultUrl.value = URL.createObjectURL(blob)
     resultSize.value = blob.size
     progress.value = 1
@@ -253,7 +264,7 @@ async function doExport() {
     toast.success(translate('export.fileSize', { p0: formatSize(blob.size) }))
   } catch (e: unknown) {
     if (e instanceof DOMException && e.name === 'AbortError') {
-      toast.info(translate('realEsrgan.cancelled'))
+      toast.info(translate('ffmpegExport.cancelled'))
       return
     }
     console.error('[ExportView] Export failed:', e)
@@ -262,7 +273,7 @@ async function doExport() {
     toast.error(translate('export.failed', { error: displayMsg }), 15000)
     progressMsg.value = translate('export.failurePrefix', { error: (msg.split('\n')[0] ?? msg).slice(0, 200) })
   } finally {
-    finishingController.value = null
+    exportController.value = null
     exporting.value = false
   }
 }
@@ -418,7 +429,7 @@ const segmentSummary = computed(() => {
             <ProgressRing :progress="progress" :size="100" :stroke-width="6" show-label />
             <div class="exporting-msg">{{ progressMsg }}</div>
             <p class="hint">{{ $t('export.processing') }}</p>
-            <button v-if="finishingController" type="button" @click="finishingController.abort()">{{ $t('realEsrgan.cancel') }}</button>
+            <button v-if="exportController" type="button" @click="exportController.abort()">{{ $t('ffmpegExport.cancel') }}</button>
           </div>
         </GlassCard>
 
@@ -438,7 +449,7 @@ const segmentSummary = computed(() => {
             </div>
             <div class="result-actions">
               <GradientButton icon="📥" @click="download">{{ $t('export.download') }}</GradientButton>
-              <GradientButton type="ghost" @click="resultUrl = null">{{ $t('export.exportAgain') }}</GradientButton>
+              <GradientButton type="ghost" @click="clearResult">{{ $t('export.exportAgain') }}</GradientButton>
             </div>
           </div>
         </GlassCard>

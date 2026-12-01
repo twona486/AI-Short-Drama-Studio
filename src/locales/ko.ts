@@ -2716,6 +2716,9 @@ export default {
     "textToImage": "텍스트→이미지"
   },
   "ffmpegExport": {
+    "cancel": "취소",
+    "cancelled": "영상 내보내기를 취소했습니다.",
+    "wasmFallback": "네이티브 FFmpeg를 사용할 수 없어 브라우저 방식으로 내보내요.",
     "captionPngFailed": "자막 PNG를 만들지 못했습니다.",
     "prepare": "소재를 준비하고 있어요…",
     "joinClips": "클립을 이어 붙이고 있어요…",

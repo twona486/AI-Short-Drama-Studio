@@ -1,4 +1,4 @@
-import type { FFmpeg } from '@ffmpeg/ffmpeg'
+import type { ExportFFmpeg } from './nativeExport'
 import { t } from '@/i18n'
 import { desktop } from '@/services/desktop'
 import { readFile, writeFile } from './client'
@@ -22,7 +22,7 @@ interface ClipFrames {
   videoFilter: string
 }
 
-export async function finishClip(ffmpeg: FFmpeg, clip: ClipFrames, finishing: RealEsrganExport) {
+export async function finishClip(ffmpeg: ExportFFmpeg, clip: ClipFrames, finishing: RealEsrganExport) {
   const { signal, onProgress } = finishing
   const execute = async (args: string[]) => {
     signal.throwIfAborted()

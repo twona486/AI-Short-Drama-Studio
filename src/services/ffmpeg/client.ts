@@ -249,10 +249,11 @@ export function resetFFmpeg() {
 
 /** FFmpeg 가상 파일 시스템에 쓴다. */
 export async function writeFile(
-  ffmpeg: FFmpeg,
+  ffmpeg: Pick<FFmpeg, 'writeFile'> & { writeBlob?: (name: string, blob: Blob) => Promise<void> },
   name: string,
   data: Blob | File | Uint8Array | string
 ) {
+  if (data instanceof Blob && ffmpeg.writeBlob) return ffmpeg.writeBlob(name, data)
   let payload: Uint8Array | string
   if (typeof data === 'string') {
     payload = data
@@ -283,7 +284,7 @@ export async function clearFS(ffmpeg: FFmpeg) {
 }
 
 /** FFmpeg 가상 파일 시스템에서 읽는다. */
-export async function readFile(ffmpeg: FFmpeg, name: string): Promise<Uint8Array> {
+export async function readFile(ffmpeg: Pick<FFmpeg, 'readFile'>, name: string): Promise<Uint8Array> {
   const data = await ffmpeg.readFile(name)
   // 브라우저의 Uint8Array와 Node의 문자열 반환값을 동일하게 처리한다.
   if (typeof data === 'string') {

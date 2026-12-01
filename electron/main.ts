@@ -1,3 +1,4 @@
+import { registerNativeFFmpeg } from './native-ffmpeg'
 import { registerRealEsrgan } from './real-esrgan'
 import { decryptSecret, encodeSettings, encryptSecret, readSettings, waitForSettingsKey, writeSettings } from './settings-storage'
 import { registerProviderRequests } from './provider-requests'
@@ -494,6 +495,13 @@ app.whenReady().then(async () => {
   installApplicationMenu()
   registerElevenLabsIpc()
   registerRealEsrgan()
+  const closeExports = registerNativeFFmpeg(ipcMain)
+  app.once('before-quit', (event) => {
+    const cleanup = closeExports()
+    if (!cleanup) return
+    event.preventDefault()
+    void cleanup.then(() => app.quit())
+  })
   const savedRoot = readStorageRootPreference(rootPreferencePath())
   const root = savedRoot ?? defaultRoot()
   const fallback = path.join(app.getPath('userData'), 'Recovery')

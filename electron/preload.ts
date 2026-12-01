@@ -1,3 +1,4 @@
+import type { NativeExportBridge } from '../src/services/ffmpeg/nativeExport'
 import type { EsrganBatch, EsrganReply } from '../src/services/ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "../src/services/ai/elevenLabsTts"
 import type { OpenAiTtsRequest, OpenAiTtsReply } from '../src/services/ai/openAiTts'
@@ -8,6 +9,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 export type DesktopAPI = {
   isDesktop: true
+  nativeExport?: NativeExportBridge
   setLocale: (locale: 'ko' | 'zh') => Promise<void>
   confirmAction: (message: string, locale: 'ko' | 'zh') => Promise<boolean>
   platform: string
@@ -92,6 +94,21 @@ export type DesktopAPI = {
 }
 
 const api: DesktopAPI = {
+  nativeExport: {
+    start: () => ipcRenderer.invoke('export:start'),
+    close: () => ipcRenderer.invoke('export:close'),
+    cancel: () => ipcRenderer.invoke('export:cancel'),
+    write: (name, data, append) => ipcRenderer.invoke('export:write', name, data, append),
+    read: (name, offset) => ipcRenderer.invoke('export:read', name, offset),
+    delete: (name) => ipcRenderer.invoke('export:delete', name),
+    list: () => ipcRenderer.invoke('export:list'),
+    exec: (args) => ipcRenderer.invoke('export:exec', args),
+    onLog: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, message: string) => callback(message)
+      ipcRenderer.on('export:log', listener)
+      return () => { ipcRenderer.removeListener('export:log', listener) }
+    }
+  },
   isDesktop: true,
   setLocale: (locale) => ipcRenderer.invoke('desktop:setLocale', locale),
   confirmAction: (message, locale) => ipcRenderer.invoke('desktop:confirmAction', message, locale),

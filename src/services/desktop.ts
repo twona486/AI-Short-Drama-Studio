@@ -1,3 +1,4 @@
+import type { NativeExportBridge } from './ffmpeg/nativeExport'
 import type { EsrganBatch, EsrganReply } from './ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "./ai/elevenLabsTts"
 import type { OpenAiTtsRequest, OpenAiTtsReply } from './ai/openAiTts'
@@ -7,6 +8,7 @@ import type { LtxRequest, LtxReply } from './ai/ltxOptions'
 import { t } from '@/i18n'
 export type DesktopAPI = {
   isDesktop: true
+  nativeExport?: NativeExportBridge
   setLocale: (locale: 'ko' | 'zh') => Promise<void>
   confirmAction: (message: string, locale: 'ko' | 'zh') => Promise<boolean>
   platform: string
