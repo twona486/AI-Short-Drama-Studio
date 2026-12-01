@@ -96,7 +96,7 @@ export type DrawThingsReply =
   | { kind: 'image'; data: ArrayBuffer; mimeType: 'image/png' | 'image/jpeg' }
   | { kind: 'pixels'; data: ArrayBuffer; width: number; height: number }
   | { kind: 'http'; status: number }
-  | { kind: 'unsafeAddress' | 'offline' | 'timeout' | 'invalidResponse' | 'missingModel' | 'invalidRequest' | 'cancelled' | 'grpcSecret' | 'grpcCompression' | 'referenceTooLarge' }
+  | { kind: 'unsafeAddress' | 'offline' | 'timeout' | 'invalidResponse' | 'missingModel' | 'invalidRequest' | 'cancelled' | 'grpcSecret' | 'grpcSecretUnreadable' | 'connectionInterrupted' | 'grpcCompression' | 'referenceTooLarge' }
 
 export type DrawThingsDesktopRequest = { encryptedSharedSecret?: string } & (
   | Omit<Extract<DrawThingsRequest, { kind: 'check' }>, 'sharedSecret'>

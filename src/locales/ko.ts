@@ -197,6 +197,8 @@ export default {
     "missingModel": "Draw Things에서 선택한 모델 파일을 찾지 못했습니다. 설정에 표시된 버전과 필요한 구성 파일을 Draw Things에서 받아 주세요.",
     "invalidRequest": "Draw Things 이미지 생성 요청을 확인해 주세요.",
     "invalidResponse": "Draw Things API에서 예상한 응답을 받지 못했습니다.",
+    "connectionInterrupted": "Draw Things 이미지 요청의 응답을 받지 못했습니다. 서버에서 생성이 계속될 수 있습니다. 연결과 서버의 작업 상태를 확인한 뒤 다시 시도해 주세요.",
+    "grpcSecretUnreadable": "이 기기에서 저장된 Draw Things 공유 키를 읽을 수 없습니다. 연결 설정에 서버와 같은 키를 다시 입력하고 저장해 주세요.",
     "grpcSecret": "Draw Things 공유 키가 없거나 일치하지 않습니다. 연결 설정에 서버와 같은 키를 입력해 주세요.",
     "referenceTooLarge": "Draw Things에 전송할 참조 이미지가 너무 큽니다. 참조 수를 줄이십시오.",
     "grpcCompression": "Draw Things의 gRPC 응답 압축을 끈 뒤 다시 생성해 주세요.",
@@ -658,7 +660,7 @@ export default {
     "workflowMissing": "워크플로 내용이 없습니다."
   },
   storageRecovery: {
-    usingRecovery: '저장 폴더를 열지 못했습니다. 현재 복구 폴더를 사용 중이며 기존 저장 폴더 설정은 보존했습니다.',
+    usingRecovery: '저장 폴더를 열지 못했습니다. 현재 복구 폴더를 사용 중이며 기존 저장 폴더 설정은 보존했습니다. 원래 폴더를 사용하려면 저장 장치를 다시 연결하고 앱을 다시 열어 주세요.',
     unavailable: '저장 폴더와 복구 폴더를 열지 못했습니다. 저장 폴더를 다시 선택할 수 있습니다.',
     continue: '복구 폴더 사용',
     choose: '저장 폴더 다시 선택'
@@ -1135,6 +1137,7 @@ export default {
     "yaheiFont": "Microsoft YaHei"
   },
   "electron": {
+    "storageDisconnected": "저장 폴더에 접근할 수 없습니다. 저장 장치를 다시 연결한 뒤 저장해 주세요. 문제가 계속되면 앱을 다시 열어 주세요.",
     "menuAbout": "{app} 정보",
     "menuHide": "{app} 가리기",
     "menuHideOthers": "기타 가리기",

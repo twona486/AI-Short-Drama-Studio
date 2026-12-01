@@ -146,11 +146,11 @@ function outputPixels(tensor: Buffer): DrawThingsReply {
 
 const serialize = (type: protobuf.Type) => (message: object) => Buffer.from(type.encode(message).finish())
 
-function grpcError(error: ServiceError): DrawThingsReply {
+function grpcError(error: ServiceError, generating = false): DrawThingsReply {
   if (error.code === status.DEADLINE_EXCEEDED) return { kind: 'timeout' }
   if (error.code === status.CANCELLED) return { kind: 'cancelled' }
   if (error.code === status.PERMISSION_DENIED || error.code === status.UNAUTHENTICATED) return { kind: 'grpcSecret' }
-  if (error.code === status.UNAVAILABLE) return { kind: 'offline' }
+  if (error.code === status.UNAVAILABLE) return { kind: generating ? 'connectionInterrupted' : 'offline' }
   return { kind: 'invalidResponse' }
 }
 
@@ -254,7 +254,7 @@ async function generate(
         if (!reply.chunkState) result = outputPixels(Buffer.concat(chunks, length))
       })
       call.on('error', (error: ServiceError) => resolve(
-        result?.kind === 'invalidResponse' ? result : grpcError(error)
+        result?.kind === 'invalidResponse' ? result : grpcError(error, true)
       ))
       call.on('end', () => resolve(result ?? { kind: 'invalidResponse' }))
       signal.addEventListener('abort', cancel, { once: true })
