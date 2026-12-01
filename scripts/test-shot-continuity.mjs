@@ -12,7 +12,7 @@ after(() => vite.close())
 
 const { ltxShotPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
 const { collectOpeningFrameRefs, collectShotKeyframeRefIds } = await vite.ssrLoadModule("/src/utils/consistency.ts")
-const { sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
+const { activeSceneMasterId, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
   const prompt = ltxShotPrompt({
@@ -59,6 +59,14 @@ test("시작 프레임은 생략된 장면 참조와 세 인물 참조를 고정
   assert.deepEqual(collectShotKeyframeRefIds(shot, project).ids, ["Haru-sheet", "Kitsune-sheet"])
 })
 
+test("장면 마스터는 직접 켠 장면의 저장된 이미지에만 적용합니다", () => {
+  const saved = { masterFrameAssetId: "scene-master" }
+  assert.equal(activeSceneMasterId(saved), undefined)
+  assert.equal(activeSceneMasterId({ ...saved, useMasterFrame: false }), undefined)
+  assert.equal(activeSceneMasterId({ useMasterFrame: true }), undefined)
+  assert.equal(activeSceneMasterId({ ...saved, useMasterFrame: true }), "scene-master")
+})
+
 test("마스터 편집은 기존 참조 번호 대신 샷의 클로즈업과 앵글을 적용합니다", () => {
   const prompt = sceneMasterEditPrompt({
     shotSize: "close-up", angle: "reverse angle", visualPrompt: "Nagi watches the skewer.",
@@ -69,5 +77,7 @@ test("마스터 편집은 기존 참조 번호 대신 샷의 클로즈업과 앵
   assert.match(prompt, /close-up, reverse angle/)
   assert.match(prompt, /Nagi holds the skewer/)
   assert.match(prompt, /same location, spatial layout, lighting/)
+  assert.match(prompt, /Use the shot description to determine the opening pose/)
+  assert.match(prompt, /Remove masks, held items and other temporary details inherited from Image 1/)
   assert.doesNotMatch(prompt, /old character reference/)
 })

@@ -509,6 +509,8 @@ export interface Scene {
   plateAssetId?: ID
   /** 이 장면의 샷을 편집할 때 사용하는 와이드 마스터 프레임. */
   masterFrameAssetId?: ID
+  /** 사용자가 이 장면의 시작 프레임에 마스터를 사용하도록 설정했는지 여부. */
+  useMasterFrame?: boolean
   /** 현재 이미지를 제외한 이전 배경 기준 이미지. */
   plateHistoryIds?: ID[]
   /** 배경 기준 이미지 생성에 사용할 추가 참조. */

@@ -159,6 +159,12 @@ watch(() => scene.value?.masterFrameAssetId, async (id, _previous, onCleanup) =>
   if (active) masterPreview.value = url || ""
 }, { immediate: true })
 
+function setSceneMasterEnabled(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  if (!scene.value || (checked && (!canGenerateMaster.value || !masterPreview.value))) return
+  project.updateScene(scene.value.id, { useMasterFrame: checked })
+}
+
 async function redrawSceneMaster() {
   if (!scene.value || generatingMaster.value) return
   generatingMaster.value = true
@@ -986,13 +992,23 @@ async function optimizeVideoPrompt() {
       </template>
 
       <template v-else-if="node.type === 'scene' && scene">
-        <template v-if="canGenerateMaster || masterPreview">
+        <template v-if="canGenerateMaster || masterPreview || scene.useMasterFrame">
           <label>{{ $t("nodeInspector.sceneMaster") }}</label>
           <button v-if="masterPreview" class="prev" type="button" @click="openLightbox(masterPreview, 'image', $t('nodeInspector.sceneMaster'))">
             <div class="prev-frame"><img :src="masterPreview" :alt="$t('nodeInspector.sceneMaster')" /></div>
             <span>{{ $t("common.fullImage") }}</span>
           </button>
+          <label class="check">
+            <input
+              type="checkbox"
+              :checked="scene.useMasterFrame === true"
+              :disabled="generatingMaster || running || (!scene.useMasterFrame && (!canGenerateMaster || !masterPreview))"
+              @change="setSceneMasterEnabled"
+            />
+            {{ $t("nodeInspector.sceneMasterUse") }}
+          </label>
           <p class="hint">{{ $t("nodeInspector.sceneMasterHint") }}</p>
+          <p v-if="scene.useMasterFrame && !canGenerateMaster" class="hint">{{ $t("nodeInspector.sceneMasterInactive") }}</p>
           <button v-if="canGenerateMaster" class="link" type="button" :disabled="generatingMaster || running || gateBlocked" @click="redrawSceneMaster">
             {{ $t(generatingMaster ? "nodeInspector.sceneMasterGenerating" : masterPreview ? "nodeInspector.sceneMasterRedraw" : "nodeInspector.sceneMasterDraw") }}
           </button>

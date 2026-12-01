@@ -1,4 +1,4 @@
-import { sceneMasterEditPrompt } from "@/utils/sceneMaster"
+import { activeSceneMasterId, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
@@ -807,8 +807,7 @@ async function collectFrameRefBlobs(
   onProgress?: (msg: string) => void,
   videoNode?: CanvasNode,
   speakerFrame = false,
-  opening = false,
-  signal?: AbortSignal
+  opening = false
 ): Promise<{ refs: ID[]; blobs: Blob[]; labels: string[] }> {
   const assets = useAssetsStore()
   const library = useLibraryStore()
@@ -818,10 +817,8 @@ async function collectFrameRefBlobs(
   const limit = anchored ? imageReferenceLimit(imageModelForProject(project.pipelineMode)) : 8
   const bundle = anchored ? collectOpeningFrameRefs(shot, project) : videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
   if (anchored && sceneMasterAvailable(project)) {
-    const scene = sceneAssetForShot(shot, project)
-    if (scene) {
-      const existing = await tryLoadRefImageBlob(scene.masterFrameAssetId)
-      const id = existing ? scene.masterFrameAssetId! : (await generateSceneMaster(scene, onProgress, signal)).id
+    const id = activeSceneMasterId(sceneAssetForShot(shot, project))
+    if (id) {
       bundle.ids.unshift(id)
       bundle.labels.unshift(SCENE_MASTER_REF_LABEL)
     }
@@ -974,7 +971,7 @@ export async function generateShotFramePair(
   const prevShot = pos > 0 ? ordered[pos - 1] : undefined
   const prevTailId = pos > 0 ? prevShot?.lastFrameAssetId : undefined
   const openingProject = await ensureOpeningScene(shot, project.current, onProgress, signal)
-  const { refs: openingRefs, blobs: startBlobs, labels: startLabels } = await collectFrameRefBlobs(shot, openingProject, onProgress, undefined, false, true, signal)
+  const { refs: openingRefs, blobs: startBlobs, labels: startLabels } = await collectFrameRefBlobs(shot, openingProject, onProgress, undefined, false, true)
   const useSceneOpening = usesSceneOpening(shot, openingProject)
   if (prevTailId && !useSceneOpening) {
     const tail = await tryLoadRefImageBlob(prevTailId)
@@ -1027,7 +1024,7 @@ export async function regenerateShotFrame(
   shot = refreshShot(shot.id)
   const opening = which === "start"
   const p = opening ? await ensureOpeningScene(shot, project.current, onProgress, signal) : project.current
-  const { refs, blobs, labels } = await collectFrameRefBlobs(shot, p, onProgress, undefined, false, opening, signal)
+  const { refs, blobs, labels } = await collectFrameRefBlobs(shot, p, onProgress, undefined, false, opening)
   if (which === 'end') {
     const firstId = shot.firstFrameAssetId
     const first = firstId ? await tryLoadRefImageBlob(firstId) : undefined
@@ -1499,7 +1496,7 @@ async function prepareLtxShotStart(
   const referenceProject = speakerFrame
     ? { ...openingProject, subjects: speakerFrame.subject ? [speakerFrame.subject] : [] }
     : openingProject
-  const { refs, blobs, labels } = await collectFrameRefBlobs(shot, referenceProject, onProgress, videoNode, Boolean(speakerFrame), true, signal)
+  const { refs, blobs, labels } = await collectFrameRefBlobs(shot, referenceProject, onProgress, videoNode, Boolean(speakerFrame), true)
   ensureNotCancelled(signal)
   if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
   const frame = await renderShotFrame(shot, 'start', blobs, labels, onProgress, signal, speakerFrame ? { referenceIds: refs, aspectRatio, prompt: speakerFrame.prompt } : { referenceIds: refs, aspectRatio })
