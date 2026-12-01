@@ -298,7 +298,8 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
   }
   const characterCount = entries.size - Number(Boolean(plateId))
   base.ids.forEach((id, index) => {
-    if (shot.openingProps && shotRefOwner(id, shot, project).kind === 'prop') return
+    if (shot.openingProps && (shotRefOwner(id, shot, project).kind === 'prop' ||
+      project.props?.some(prop => prop.designSheetAssetId === id))) return
     if (!entries.has(id) && !otherCharacterSheets.has(id) && id !== otherPlateId) entries.set(id, base.labels[index])
   })
   return { ids: [...entries.keys()], labels: [...entries.values()], characterCount, hasScene: Boolean(plateId) }
