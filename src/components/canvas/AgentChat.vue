@@ -372,12 +372,6 @@ const videoResolutionHint = computed(() => {
   if (values.includes('1080p')) return translate('agentWorkspace.h3Resolution')
   return translate('agentWorkspace.defaultResolution')
 })
-watch(preferenceResolutionChoices, (choices) => {
-  if (!project.current || !choices.length) return
-  const stored = project.current.settings.defaultVideoResolution
-  const next = pickDocVideoResolution(stored, [...choices])
-  if (next && next !== stored) project.setDefaultVideoResolution(next)
-}, { immediate: true })
 
 const scriptReferenceType = computed({
   get: () => normalizeScriptReference(settings.config.scriptReferenceType),

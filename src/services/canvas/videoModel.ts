@@ -6,7 +6,6 @@ import { useProjectStore } from '@/stores/project'
 import { useSettingsStore } from '@/stores/settings'
 import {
   normalizeVideoGenModel,
-  normalizeVideoResolution,
   stillModeForVideoModel,
   videoStillNeedsCanvas,
   type VideoGenModel,
@@ -41,7 +40,6 @@ export function applyShotVideoModel(nodeId: string, model: VideoGenModel, profil
     videoProfileId: selectedProfileId,
     videoStillMode: nextStill,
     h3GenMode: nextH3Mode,
-    videoResolution: normalizeVideoResolution(node.data.videoResolution, model),
     ...(node.type === 'videoGen'
       ? { duration: nearestVideoDuration(node.data.duration || durations[0], durations) }
       : {})

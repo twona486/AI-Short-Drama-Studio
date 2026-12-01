@@ -15,7 +15,7 @@
 
 import { t } from "@/i18n"
 import { FFmpeg } from '@ffmpeg/ffmpeg'
-import { fetchFile, toBlobURL } from '@ffmpeg/util'
+import { fetchFile } from '@ffmpeg/util'
 // Vite의 ?url 가져오기로 로컬 코어 파일 URL을 구한다.
 // Vite는 소스에서 public 디렉터리의 파일을 가져올 수 없다.
 // src/assets 디렉터리의 파일에 ?url을 사용한다.
@@ -116,106 +116,119 @@ export async function getFFmpeg(
   if (_ffmpeg) return _ffmpeg
   if (_loading) return _loading
 
-  _loading = (async () => {
-    const log = (msg: string) => reportFfmpeg(msg)
-
-    // 브라우저 지원 여부를 확인한다.
-    if (typeof SharedArrayBuffer === 'undefined') {
-      if (window.desktop?.isDesktop) {
-        throw new Error(
-          t('ffmpegClient.desktopSharedBuffer')
-        )
-      }
-      throw new Error(
-        t('ffmpegClient.browserSharedBuffer')
-      )
-    }
-    if (!self.crossOriginIsolated) {
-      if (window.desktop?.isDesktop) {
-        throw new Error(
-          t('ffmpegClient.desktopIsolation')
-        )
-      }
-      throw new Error(
-        t('ffmpegClient.browserIsolation')
-      )
-    }
-
-    const ffmpeg = new FFmpeg()
-
-    ffmpeg.on('log', ({ message }) => {
-      if (!message || message.includes('frame=')) return
-      if (
-        message.includes('error') ||
-        message.includes('Error') ||
-        message.includes('Conversion')
-      ) {
-        log(message.slice(0, 200))
-      }
-    })
-    ffmpeg.on('progress', ({ progress }) => {
-      if (progress > 0) {
-        log(`처리 중 ${Math.min(100, Math.round(progress * 100))}%`)
-      }
-    })
-
-    log(t('ffmpegClient.checkingSources'))
-    const src = await pickBestSource(log)
-    if (!src) {
-      throw new Error(t('ffmpegClient.noSource'))
-    }
-    log(t('ffmpegClient.sourceSelected', { source: src.name }))
-
-    try {
-      // HEAD 응답과 MIME 유형을 먼저 검사해 구체적인 오류를 반환한다.
-      log(t('ffmpegClient.checkJs', { url: src.urls.js }))
-      const headJs = await fetch(src.urls.js, { method: 'HEAD' })
-      log(`  → ${headJs.status} ${headJs.statusText}, type=${headJs.headers.get('content-type')}`)
-      if (!headJs.ok) {
-        throw new Error(
-          t('ffmpegClient.jsUnavailable', { status: headJs.status, detail: headJs.statusText }) +
-            `URL: ${src.urls.js}\n` +
-            (headJs.status === 404
-              ? t('ffmpegClient.coreMissing')
-              : '')
-        )
-      }
-
-      log(t('ffmpegClient.checkWasm', { url: src.urls.wasm }))
-      const headWasm = await fetch(src.urls.wasm, { method: 'HEAD' })
-      log(`  → ${headWasm.status} ${headWasm.statusText}, type=${headWasm.headers.get('content-type')}`)
-      if (!headWasm.ok) {
-        throw new Error(
-          t('ffmpegClient.wasmUnavailable', { status: headWasm.status, detail: headWasm.statusText, url: src.urls.wasm })
-        )
-      }
-      const wasmMime = headWasm.headers.get('content-type') || ''
-      if (wasmMime && !wasmMime.includes('wasm') && !wasmMime.includes('octet')) {
-        throw new Error(t('ffmpegClient.invalidMime', { mime: wasmMime }))
-      }
-
-      // ffmpeg.load()에 URL을 직접 전달한다.
-      //    FFmpeg.wasm 0.12 이상에서 워커가 URL을 직접 가져온다.
-      //    ESM 코어와 모듈 워커는 동적 import로 연결한다.
-      log(t('ffmpegClient.directUrl'))
-
-      log(t('ffmpegClient.initializing'))
-      await ffmpeg.load({
-        coreURL: src.urls.js,
-        wasmURL: src.urls.wasm
-      })
-      log(t('ffmpegClient.ready'))
-      _ffmpeg = ffmpeg
-      return ffmpeg
-    } catch (e: any) {
-      throw new Error(t('ffmpegClient.loadFailed', { source: src.name, error: e.message }))
-    }
-  })().catch((e) => {
+  _loading = createFFmpeg(reportFfmpeg).then((ffmpeg) => {
+    _ffmpeg = ffmpeg
+    return ffmpeg
+  }, (error) => {
     _loading = null
-    throw e
+    throw error
+  })
+  return _loading
+}
+
+/** 취소 가능한 작업은 별도 워커를 사용해 다른 미디어 작업에 영향을 주지 않는다. */
+export async function createFFmpeg(
+  log: (msg: string) => void = (msg) => console.log('[FFmpeg]', msg),
+  signal?: AbortSignal
+): Promise<FFmpeg> {
+  signal?.throwIfAborted()
+
+  // 브라우저 지원 여부를 확인한다.
+  if (typeof SharedArrayBuffer === 'undefined') {
+    if (window.desktop?.isDesktop) {
+      throw new Error(
+        t('ffmpegClient.desktopSharedBuffer')
+      )
+    }
+    throw new Error(
+      t('ffmpegClient.browserSharedBuffer')
+    )
+  }
+  if (!self.crossOriginIsolated) {
+    if (window.desktop?.isDesktop) {
+      throw new Error(
+        t('ffmpegClient.desktopIsolation')
+      )
+    }
+    throw new Error(
+      t('ffmpegClient.browserIsolation')
+    )
+  }
+
+  const ffmpeg = new FFmpeg()
+
+  ffmpeg.on('log', ({ message }) => {
+    if (!message || message.includes('frame=')) return
+    if (
+      message.includes('error') ||
+      message.includes('Error') ||
+      message.includes('Conversion')
+    ) {
+      log(message.slice(0, 200))
+    }
+  })
+  ffmpeg.on('progress', ({ progress }) => {
+    if (progress > 0) {
+      log(`처리 중 ${Math.min(100, Math.round(progress * 100))}%`)
+    }
   })
 
-  return _loading
+  log(t('ffmpegClient.checkingSources'))
+  const src = await pickBestSource(log)
+  if (!src) {
+    throw new Error(t('ffmpegClient.noSource'))
+  }
+  log(t('ffmpegClient.sourceSelected', { source: src.name }))
+
+  try {
+    // HEAD 응답과 MIME 유형을 먼저 검사해 구체적인 오류를 반환한다.
+    log(t('ffmpegClient.checkJs', { url: src.urls.js }))
+    const headJs = await fetch(src.urls.js, { method: 'HEAD' })
+    log(`  → ${headJs.status} ${headJs.statusText}, type=${headJs.headers.get('content-type')}`)
+    if (!headJs.ok) {
+      throw new Error(
+        t('ffmpegClient.jsUnavailable', { status: headJs.status, detail: headJs.statusText }) +
+          `URL: ${src.urls.js}\n` +
+          (headJs.status === 404
+            ? t('ffmpegClient.coreMissing')
+            : '')
+      )
+    }
+
+    log(t('ffmpegClient.checkWasm', { url: src.urls.wasm }))
+    const headWasm = await fetch(src.urls.wasm, { method: 'HEAD' })
+    log(`  → ${headWasm.status} ${headWasm.statusText}, type=${headWasm.headers.get('content-type')}`)
+    if (!headWasm.ok) {
+      throw new Error(
+        t('ffmpegClient.wasmUnavailable', { status: headWasm.status, detail: headWasm.statusText, url: src.urls.wasm })
+      )
+    }
+    const wasmMime = headWasm.headers.get('content-type') || ''
+    if (wasmMime && !wasmMime.includes('wasm') && !wasmMime.includes('octet')) {
+      throw new Error(t('ffmpegClient.invalidMime', { mime: wasmMime }))
+    }
+
+    // ffmpeg.load()에 URL을 직접 전달한다.
+    //    FFmpeg.wasm 0.12 이상에서 워커가 URL을 직접 가져온다.
+    //    ESM 코어와 모듈 워커는 동적 import로 연결한다.
+    log(t('ffmpegClient.directUrl'))
+
+    log(t('ffmpegClient.initializing'))
+    signal?.throwIfAborted()
+    const terminate = () => ffmpeg.terminate()
+    signal?.addEventListener('abort', terminate, { once: true })
+    try {
+      await ffmpeg.load({ coreURL: src.urls.js, wasmURL: src.urls.wasm })
+    } finally {
+      signal?.removeEventListener('abort', terminate)
+    }
+    log(t('ffmpegClient.ready'))
+    return ffmpeg
+  } catch (e: any) {
+    ffmpeg.terminate()
+    signal?.throwIfAborted()
+    throw new Error(t('ffmpegClient.loadFailed', { source: src.name, error: e.message }))
+  }
 }
 
 /** 코어가 로드됐는지 확인한다. */

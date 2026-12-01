@@ -1,4 +1,17 @@
 export default {
+  realEsrgan: {
+    label: 'Real-ESRGAN 마무리',
+    hint: '클립을 4배로 확대해 디테일을 보정한 뒤 내보내기 해상도로 줄여요. 처음에는 약 50MB를 내려받아요. 5초 클립을 처리하는 데 수 분이 걸릴 수 있어요.',
+    lowResolution: '720p 미만이거나 해상도를 확인할 수 없는 클립이 있습니다. 보정하면 화질이 오히려 나빠질 수 있습니다. 계속 내보낼까요?',
+    progress: '영상 보정 중',
+    cancel: '취소',
+    cancelled: '내보내기를 취소했습니다.',
+    unsupported: '이 환경에서는 Real-ESRGAN을 사용할 수 없습니다.',
+    busy: '다른 영상 프레임을 처리 중입니다. 잠시 후 다시 시도해 주세요.',
+    downloadFailed: 'Real-ESRGAN을 설치하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+    processingFailed: 'Real-ESRGAN으로 프레임을 처리하지 못했습니다. 그래픽 드라이버 상태를 확인하고 다시 시도해 주세요.',
+  },
+  videoQuality: { draft: '초안 · 720p', final: '최종 · 1080p' },
   productionChanges: {
     selectCharacterReference: '캐릭터 기준 이미지 선택',
     ltxSingleFrame: 'LTX는 한 장의 시작 프레임을 사용해요.',

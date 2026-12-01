@@ -75,7 +75,7 @@ function defaultSettings(): ProjectSettings {
     keepAmbientAudio: true,
     captionBg: false,
     burnCaptions: true,
-    defaultVideoResolution: '768p',
+    defaultVideoResolution: '720p',
     captionHighlight: false,
     captionHighlightColor: '#ffd84d',
     captionHighlightScale: 1.2,

@@ -1,3 +1,4 @@
+import { registerRealEsrgan } from './real-esrgan'
 import { decryptSecret, encodeSettings, encryptSecret, readSettings, waitForSettingsKey, writeSettings } from './settings-storage'
 import { registerProviderRequests } from './provider-requests'
 import { ProviderResponseTooLarge, readAutoDlResponse } from './provider-response'
@@ -492,6 +493,7 @@ if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
 app.whenReady().then(async () => {
   installApplicationMenu()
   registerElevenLabsIpc()
+  registerRealEsrgan()
   const savedRoot = readStorageRootPreference(rootPreferencePath())
   const root = savedRoot ?? defaultRoot()
   const fallback = path.join(app.getPath('userData'), 'Recovery')
