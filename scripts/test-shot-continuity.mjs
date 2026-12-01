@@ -54,6 +54,8 @@ test("시작 프레임은 생략된 장면 참조와 세 인물 참조를 고정
   }
   assert.deepEqual(collectOpeningFrameRefs(shot, project).ids, ["bridge-plate", "Nagi-sheet", "Haru-sheet", "Kitsune-sheet"])
   assert.deepEqual(collectOpeningFrameRefs({ ...shot, voiceover: "Nagi: Look." }, project).ids, ["bridge-plate", "Nagi-sheet", "Haru-sheet", "Kitsune-sheet"])
+  const insert = { ...shot, subjectIds: ["Nagi"], visualPrompt: "Nagi hears Haru and Kitsune off screen." }
+  assert.deepEqual(collectOpeningFrameRefs(insert, project).ids, ["bridge-plate", "Nagi-sheet"])
   assert.deepEqual(collectShotKeyframeRefIds(shot, project).ids, ["Haru-sheet", "Kitsune-sheet"])
 })
 
@@ -61,7 +63,8 @@ test("마스터 편집은 기존 참조 번호 대신 샷의 클로즈업과 앵
   const prompt = sceneMasterEditPrompt({
     shotSize: "close-up", angle: "reverse angle", visualPrompt: "Nagi watches the skewer.",
     startFramePrompt: "Reference image guide\nImage 1: old character reference\nOpening state: Nagi holds the skewer.\nSingle still."
-  })
+  }, [], undefined, ["Nagi"])
+  assert.match(prompt, /On-screen cast \(1\): Nagi/)
   assert.match(prompt, /^Edit Image 1/)
   assert.match(prompt, /close-up, reverse angle/)
   assert.match(prompt, /Nagi holds the skewer/)

@@ -62,7 +62,7 @@ import { pickDocImageResolution } from '@/services/ai/modelOptions'
 import { elevenLabsModel } from '@/services/ai/elevenLabsTts'
 import { elevenLabsShotSpeech } from '@/services/ai/shotSpeech'
 import { importedDirectorPrefix } from '@/services/settings/directorSkill'
-import { collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
+import { openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
@@ -745,7 +745,7 @@ async function renderSceneMaster(scene: Scene, p: Project, onProgress?: (msg: st
   const plate = await tryLoadRefImageBlob(scene.plateAssetId) || await tryLoadRefImageBlob((await generateScenePlate(scene, onProgress, signal)).id)
   if (!plate) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
   const shots = p.shots.filter(shot => sceneAssetForShot(shot, p)?.id === scene.id).sort((a, b) => a.index - b.index)
-  const castIds = new Set(shots.flatMap(shot => subjectsForShot(shot, p).map(subject => subject.id)))
+  const castIds = new Set(shots.flatMap(shot => openingFrameCast(shot, p).map(subject => subject.id)))
   const cast = (p.subjects ?? []).filter(subject => castIds.has(subject.id))
   const model = imageModelForProject(p.pipelineMode)
   const limit = imageReferenceLimit(model)
@@ -867,7 +867,7 @@ async function renderShotFrame(
   const projectId = project.current.id
   const editsMaster = which === "start" && labels[0] === SCENE_MASTER_REF_LABEL
   const prompt = editsMaster
-    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt)
+    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name))
     : frameContext?.prompt ?? shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
@@ -933,7 +933,10 @@ export async function generateShotFramePair(
   const project = useProjectStore()
   const assets = useAssetsStore()
   if (!project.current) throw new Error('열려 있는 프로젝트가 없습니다.')
-  const rebound = boundSubjectIds(shot, project.current.subjects ?? [])
+  const openingCast = usesSceneOpening(shot, project.current) ? openingFrameCast(shot, project.current) : undefined
+  const rebound = openingCast
+    ? openingCast.map(subject => subject.id)
+    : boundSubjectIds(shot, project.current.subjects ?? [])
   if (rebound.length) {
     project.updateShot(shot.id, { subjectIds: rebound })
     shot = refreshShot(shot.id)
@@ -946,7 +949,7 @@ export async function generateShotFramePair(
       await generateShotBoard(shot, onProgress, signal)
       shot = refreshShot(shot.id)
     } else {
-      for (const sub of subjectsForShot(shot, project.current)) {
+      for (const sub of openingCast ?? subjectsForShot(shot, project.current)) {
         const latest = (project.current.subjects ?? []).find((item) => item.id === sub.id) || sub
         if (latest.designSheetAssetId) continue
         onProgress?.(`‘${latest.name}’의 캐릭터 디자인 이미지를 먼저 생성하는 중…`)
