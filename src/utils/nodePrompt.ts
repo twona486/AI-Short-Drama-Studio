@@ -1,6 +1,6 @@
 /**
  * 노드에 표시한 전체 프롬프트를 이미지 또는 영상 생성 API로 전송한다.
- * 입력란에 내용이 있으면 별도의 지침을 덧붙이지 않고 그대로 전송한다.
+ * 시작 프레임에는 샷의 대화 연출 정보를 함께 전달한다.
  */
 import {
   characterPropSheetPrompt,
@@ -22,8 +22,10 @@ import {
   packVideoRefEntries,
   sceneForShot,
   shotRefRoster,
+  resolveOpeningRoles,
   subjectsForShot
 } from '@/utils/consistency'
+import { openingCastDirection, openingDirection } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
@@ -231,7 +233,7 @@ const CAMERA_END_TEXT: Record<string, string> = {
  * 시작 스냅샷, 샷에서 보이는 변화, 종료 상태를 시작과 종료로 나눈다.
  * 구분할 수 없으면 화면 묘사를 쓰고 종료 프레임에서 동작이 끝났음을 명시한다.
  */
-function splitShotContinuity(shot: Shot): { start: string; end: string } {
+function splitShotContinuity(shot: Shot, openingVisual: string): { start: string; end: string } {
   const raw = String(shot.continuity || '').trim()
   const segs = raw
     .split(/\s*(?:→|->|-->|—>|=>|⇒|\|)\s*/)
@@ -241,7 +243,7 @@ function splitShotContinuity(shot: Shot): { start: string; end: string } {
   if (segs.length >= 2) {
     return { start: segs[0], end: segs[segs.length - 1] }
   }
-  return { start: segs[0] || visual, end: segs[0] || visual }
+  return { start: shot.cameraSide ? openingVisual : segs[0] || visual, end: segs[0] || visual }
 }
 
 /** 시작 프레임은 움직이기 직전, 종료 프레임은 동작이 완료된 상태를 묘사한다. */
@@ -252,7 +254,6 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const scene = sceneForShot(shot, project)
   const place = resolveShotPlace(shot, scene)
   const cast = subjectsForShot(shot, project)
-  const { start, end } = splitShotContinuity(shot)
   // 참조 이미지 번호는 이전 샷의 종료 프레임이나 현재 샷의 시작 프레임을 포함한 순서대로 붙인다.
   const refIds = context?.referenceIds ?? collectShotRefIds(shot, project).ids
   const orderedShots = [...(project.shots ?? [])].sort((a, b) => a.index - b.index)
@@ -276,28 +277,49 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   )
   const ar = context?.aspectRatio ?? project.settings?.aspectRatio ?? '16:9'
   const visual = String(shot.visualPrompt || '').trim()
+  const openingVisual = shot.cameraSide
+    ? visual.replace(/\nCast: [^\n]+\. Match stable appearance to each reference\.[^\n]*/g, '').trim()
+    : visual
+  const { start, end } = splitShotContinuity(shot, openingVisual)
   const performance = String(shot.videoPrompt || '')
     .replace(/<d>[\s\S]*?<\/d>/gi, '')
     .trim()
   const common = [
     look.medium ? `Visual style: Consistently use "${look.medium}".` : '',
     place.name ? `Scene: ${place.name}.` : '',
-    place.lighting ? `Lighting: ${place.lighting}.` : '',
-    cast.length
-      ? `Cast in frame: ${cast.map((item) => (item.description ? `${item.name} (${item.description})` : item.name)).join(', ')}.`
-      : '',
+    place.lighting ? `Lighting: ${place.lighting}.` : ''
+  ]
+  const castLine = (opening: boolean) => cast.length && `Cast in frame: ${cast.map((person) => {
+    const hasIdentityRef = person.designSheetAssetId && refIds.includes(person.designSheetAssetId)
+    return person.description && !(opening && shot.propState && hasIdentityRef)
+      ? `${person.name} (${person.description})` : person.name
+  }).join(', ')}.`
+  const framing = [
     shot.shotSize ? `Shot size: ${shot.shotSize}.` : '',
-    shot.blocking ? `Blocking: ${shot.blocking}.` : '',
-    shot.propFocus && !isPlaceholderSpokenLine(shot.propFocus) ? `Key props: ${shot.propFocus}.` : '',
-    `Use exactly a ${ar} aspect ratio for the entire image.`
-  ].filter(Boolean)
+    shot.blocking ? `Blocking: ${shot.blocking}.` : ''
+  ]
+  const keyProps = shot.propFocus && !isPlaceholderSpokenLine(shot.propFocus) ? `Key props: ${shot.propFocus}.` : ''
+  const aspect = `Use exactly a ${ar} aspect ratio for the entire image.`
   const still = 'Output a single complete still. Avoid panels, collages, numbering, text, and dialogue subtitles. Preserve any explicitly requested Korean on-screen text verbatim.'
+  const roles = resolveOpeningRoles(shot, project.subjects ?? [])
+  const directedClose = Boolean(roles?.focus && roles.foreground)
+  const ensemble = Boolean(shot.openingRoles && roles?.left && roles.right && !directedClose)
+  const openingText = (text: string) => ensemble
+    ? text.split(/(?<=[.!?。！？])\s+/u).filter(sentence =>
+      !/\b(?:crowd|procession|passersby|extras)\b|군중|행렬|人群|队伍/i.test(sentence)).join(' ')
+    : text
+  const startState = directedClose ? '' : openingText(start)
+  const startVisual = directedClose ? '' : openingText(openingVisual)
   const startPrompt = [
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
-    start ? `Opening state: ${start}.` : '',
-    visual ? `Visual reference: ${visual}.` : '',
+    startState ? `Opening state: ${startState}.` : '',
+    startVisual && (!shot.cameraSide || startState !== startVisual) ? `Visual reference: ${startVisual}.` : '',
     ...common,
+    !directedClose && !shot.openingRoles && castLine(true),
+    ...(directedClose || ensemble ? framing.slice(0, 1) : framing),
+    !shot.propState && !shot.openingProps && keyProps,
+    aspect,
     'Show the characters in their initial posture and expression, ready for the motion to start from this frame.',
     still
   ]
@@ -309,6 +331,10 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
     end ? `Final state: ${end}.` : '',
     performance && performance !== visual ? `Action during this shot: ${performance}.` : '',
     ...common,
+    castLine(false),
+    ...framing,
+    keyProps,
+    aspect,
     CAMERA_END_TEXT[shot.cameraMovement || 'static'] || CAMERA_END_TEXT.static,
     'Match the opening reference frame\'s camera position, focal length, wardrobe, and lighting. Advance only the action, blocking, expressions, props, and environmental details. Preserve the location, cast, and time.',
     still
@@ -317,6 +343,7 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
     .join('\n')
   return { start: startPrompt, end: endPrompt }
 }
+
 
 export function shotFrameSendPrompt(
   shot: Shot,
@@ -328,7 +355,12 @@ export function shotFrameSendPrompt(
     which === 'start'
       ? shot.startFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).start
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
-  return ensureStyleLock(raw, project)
+  const roles = which === 'start' ? resolveOpeningRoles(shot, project.subjects ?? []) : undefined
+  const direction = which === 'start' ? [
+    openingDirection(shot, Boolean((roles?.focus && roles.foreground) || (shot.openingRoles && roles?.left && roles.right))),
+    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids)
+  ].filter(Boolean).join('\n') : ''
+  return ensureStyleLock(direction && !raw.includes(direction) ? `${raw}\n${direction}` : raw, project)
 }
 
 function hasStoredPrompt(value: string | undefined): boolean {

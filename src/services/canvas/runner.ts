@@ -1,4 +1,4 @@
-import { activeSceneMasterId, sceneMasterEditPrompt } from "@/utils/sceneMaster"
+import { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
@@ -55,14 +55,14 @@ import { blobToChatImageUrl, callLLM } from '@/services/ai/client'
 import { stripReasoningLeak } from '@/utils/jsonRepair'
 import { resolveImageAdapter } from '@/services/ai/adapters'
 import { openAiLipSyncLines, openAiShotSpeech, shotSpeakerSubject } from '@/services/ai/shotSpeech'
-import { DRAW_THINGS_PROVIDER, DrawThingsStopRequest } from '@/services/ai/drawThingsOptions'
+import { DRAW_THINGS_PROVIDER, DrawThingsStopRequest, drawThingsReferenceCapability, isDrawThingsGrpc } from '@/services/ai/drawThingsOptions'
 import { observeMediaPrompts } from '@/services/ai/mediaPromptObserver'
 import { getAIMode, getImageConfig, getVideoConfig, imageModelForProject, projectImageProfileId, getVideoPromptStyle, getTtsConfig } from '@/services/ai/runtime'
 import { pickDocImageResolution } from '@/services/ai/modelOptions'
 import { elevenLabsModel } from '@/services/ai/elevenLabsTts'
 import { elevenLabsShotSpeech } from '@/services/ai/shotSpeech'
 import { importedDirectorPrefix } from '@/services/settings/directorSkill'
-import { openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
+import { resolveOpeningRoles, openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
@@ -508,17 +508,17 @@ export async function generateScenePropSheet(
 
 const pendingScenePlates = new Map<string, ReturnType<typeof renderScenePlate>>()
 
-export function generateScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal) {
+export function generateScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal, reverse = false) {
   const projectId = useProjectStore().current?.id
-  const key = JSON.stringify([projectId, scn.id])
+  const key = JSON.stringify([projectId, scn.id, reverse])
   const existing = pendingScenePlates.get(key)
   if (existing) return existing
-  const pending = renderScenePlate(scn, onProgress, signal).finally(() => pendingScenePlates.delete(key))
+  const pending = renderScenePlate(scn, onProgress, signal, reverse).finally(() => pendingScenePlates.delete(key))
   pendingScenePlates.set(key, pending)
   return pending
 }
 
-async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, signal?: AbortSignal) {
+async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) | undefined, signal: AbortSignal | undefined, reverse: boolean) {
   ensureNotCancelled(signal)
   const project = useProjectStore()
   const assets = useAssetsStore()
@@ -528,8 +528,33 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
   const look = lookFromScript(project.current.script)
   const style = look.style
   const extras = await extraRefBlobs(latest.referenceAssetIds, `Reference for ${latest.name}. Match the spatial layout and lighting exactly.`)
-  const prompt = sceneSendPrompt(latest, project.current)
-  if (!latest.platePrompt?.trim()) {
+  const imageConfig = getImageConfig()
+  const drawThingsCanDrawWithoutRefs = imageConfig.provider === DRAW_THINGS_PROVIDER &&
+    drawThingsReferenceCapability(imageConfig.model, isDrawThingsGrpc(imageConfig.baseUrl))?.min === 0
+  const textOnlyReverse = reverse && Boolean(latest.reverseView?.trim()) && drawThingsCanDrawWithoutRefs
+  if (textOnlyReverse) {
+    extras.blobs.length = 0
+    extras.labels.length = 0
+  }
+  const forward = reverse && !textOnlyReverse
+    ? await tryLoadRefImageBlob(latest.plateAssetId) ||
+      await tryLoadRefImageBlob((await generateScenePlate(latest, onProgress, signal)).id)
+    : undefined
+  ensureNotCancelled(signal)
+  if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
+  if (reverse && !textOnlyReverse && !forward) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
+  if (forward) {
+    extras.blobs.unshift(forward)
+    extras.labels.unshift('forward view for material, architecture and lighting only; replace the camera direction and composition')
+  }
+  const prompt = reverse ? [
+    `Create one unoccupied location reference of ${latest.name} from the reverse dialogue angle.`,
+    latest.reverseView?.trim() || 'Look obliquely across the location toward its opposite boundary. Frame an edge of the space in foreground and reveal a different background landmark across it, with a new vanishing point.',
+    latest.lighting && `Match the time and lighting: ${latest.lighting}.`,
+    forward && 'Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition.',
+    'Output a single continuous empty landscape edge to edge, with no people, text, logos, subtitles, titles, labels, legends, panel dividers, borders or layout graphics.'
+  ].filter(Boolean).join(' ') : sceneSendPrompt(latest, project.current)
+  if (!reverse && !latest.platePrompt?.trim()) {
     project.updateScene(latest.id, { platePrompt: prompt })
   }
   onProgress?.(extras.blobs.length ? translate('canvasRunner.generateSceneWithRefs', { count: extras.blobs.length }) : translate('canvasRunner.generateScene'))
@@ -550,7 +575,7 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
     onProgress
   )
   const asset = await assets.add(result.blob, 'image', 'ai-generated', {
-    filename: `anchors_${latest.name}_${Date.now().toString(36)}`,
+    filename: `anchors_${latest.name}_${reverse ? 'reverse_' : ''}${Date.now().toString(36)}`,
     prompt,
     projectId
   })
@@ -559,7 +584,7 @@ async function renderScenePlate(scn: Scene, onProgress?: (msg: string) => void, 
   if (!quality.passed) throw new Error(`장면 기준 이미지 파일이 유효하지 않습니다. ${quality.issues.join(uiPunctuation.semicolon)}`)
   await saveGeneratedImageToSharedLibrary(result.blob, 'scene', asset.filename, prompt, onProgress)
   if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
-  project.updateScene(latest.id, {
+  project.updateScene(latest.id, reverse ? { reversePlateAssetId: asset.id } : {
     plateAssetId: asset.id,
     plateHistoryIds: pushHistory(latest.plateAssetId, asset.id, latest.plateHistoryIds)
   })
@@ -744,27 +769,13 @@ async function renderSceneMaster(scene: Scene, p: Project, onProgress?: (msg: st
   const project = useProjectStore()
   const plate = await tryLoadRefImageBlob(scene.plateAssetId) || await tryLoadRefImageBlob((await generateScenePlate(scene, onProgress, signal)).id)
   if (!plate) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
-  const shots = p.shots.filter(shot => sceneAssetForShot(shot, p)?.id === scene.id).sort((a, b) => a.index - b.index)
-  const castIds = new Set(shots.flatMap(shot => openingFrameCast(shot, p).map(subject => subject.id)))
-  const cast = (p.subjects ?? []).filter(subject => castIds.has(subject.id))
   const model = imageModelForProject(p.pipelineMode)
-  const limit = imageReferenceLimit(model)
   const blobs = [plate]
   const labels = ["scene anchor for space and lighting"]
-  for (const subject of cast) {
-    if (blobs.length >= limit) break
-    const blob = await tryLoadRefImageBlob(subject.designSheetAssetId)
-    if (!blob) continue
-    blobs.push(blob)
-    labels.push(`identity reference for ${subject.name}`)
-  }
-  const wide = shots.find(shot => /wide|establishing|two.shot|와이드|투샷|全景|双人/i.test(shot.shotSize || "")) ?? shots[0]
   const prompt = [
-    `Create one continuous cinematic wide establishing still of ${scene.name}. Show the full layout and all named cast together, preserving the location and lighting in Image 1. Do not reproduce its panels.`,
+    `Create one cinematic wide establishing still of ${scene.name} as an empty stage. Preserve the location and lighting in Image 1 without reproducing its panels.`,
     [scene.description, scene.mainAnchor, scene.lighting].filter(Boolean).join(". "),
-    cast.length && `Cast: ${cast.map(person => `${person.name} (${person.description})`).join(", ")}.`,
-    wide?.blocking && `Blocking: ${wide.blocking}.`,
-    "Give each character a distinct position. Keep a single instance of each person and each story prop."
+    "Show the available space for staging. Leave out people, masks, handheld items and other temporary story props."
   ].filter(Boolean).join(" ")
   const aspectRatio = p.settings?.aspectRatio ?? "16:9"
   const size = imageGenSize("shot", aspectRatio)
@@ -792,8 +803,9 @@ async function ensureOpeningScene(shot: Shot, p: Project, onProgress?: (msg: str
   if (!usesSceneOpening(shot, p)) return p
   const project = useProjectStore()
   const scene = sceneAssetForShot(shot, p)
-  if (scene && !(await tryLoadRefImageBlob(scene.plateAssetId))) {
-    await generateScenePlate(scene, onProgress, signal)
+  const reverse = shot.cameraSide === 'reverse'
+  if (scene && !(await tryLoadRefImageBlob(reverse ? scene.reversePlateAssetId : scene.plateAssetId))) {
+    await generateScenePlate(scene, onProgress, signal, reverse)
   }
   ensureNotCancelled(signal)
   if (project.current?.id !== p.id) throw new DOMException(translate("ltx.projectChanged"), "AbortError")
@@ -814,10 +826,11 @@ async function collectFrameRefBlobs(
   // 프레임을 만들 때는 캐릭터 4면 설정 이미지, 소품, 장면 기준 이미지를 모두 참고한다.
   // 4분할 키프레임은 격자가 프레임에 들어갈 수 있어 사용하지 않는다.
   const anchored = opening && usesSceneOpening(shot, project)
+  const openingScene = anchored ? sceneAssetForShot(shot, project) : undefined
   const limit = anchored ? imageReferenceLimit(imageModelForProject(project.pipelineMode)) : 8
   const bundle = anchored ? collectOpeningFrameRefs(shot, project) : videoNode || speakerFrame ? collectShotKeyframeRefIds(shot, project) : collectShotRefIds(shot, project)
-  if (anchored && sceneMasterAvailable(project)) {
-    const id = activeSceneMasterId(sceneAssetForShot(shot, project))
+  if (anchored && shot.cameraSide !== 'reverse' && sceneMasterAvailable(project)) {
+    const id = activeSceneMasterId(openingScene)
     if (id) {
       bundle.ids.unshift(id)
       bundle.labels.unshift(SCENE_MASTER_REF_LABEL)
@@ -825,6 +838,12 @@ async function collectFrameRefBlobs(
   }
   if (videoNode && !speakerFrame) {
     const omitted = new Set([shot.imageAssetId, shot.boardAssetId, ...(shot.omittedRefAssetIds ?? [])])
+    if (shot.cameraSide === 'reverse' && openingScene) {
+      if (openingScene.plateAssetId) omitted.add(openingScene.plateAssetId)
+      if (openingScene.masterFrameAssetId) omitted.add(openingScene.masterFrameAssetId)
+    } else if (shot.cameraSide === 'forward' && openingScene?.reversePlateAssetId) {
+      omitted.add(openingScene.reversePlateAssetId)
+    }
     for (const id of resolvedCanvasReferenceAssetIds(project, videoNode)) {
       if (bundle.ids.length >= limit) break
       if (omitted.has(id) || bundle.ids.includes(id)) continue
@@ -863,8 +882,13 @@ async function renderShotFrame(
   if (!project.current) throw new Error('열려 있는 프로젝트가 없습니다.')
   const projectId = project.current.id
   const editsMaster = which === "start" && labels[0] === SCENE_MASTER_REF_LABEL
+  const roles = which === 'start' ? resolveOpeningRoles(shot, project.current.subjects ?? []) : undefined
+  if (roles?.conflict) {
+    onProgress?.(translate('canvasRunner.openingRoleConflict', { number: shot.index + 1 }))
+  }
+  const castDirection = editsMaster ? openingCastDirection(shot, project.current, frameContext?.referenceIds) : ''
   const prompt = editsMaster
-    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name))
+    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground))
     : frameContext?.prompt ?? shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
@@ -1572,7 +1596,8 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const subject = speaker ?? (!speakerName && cast.length === 1 ? cast[0] : undefined)
       const target = ltxLipSyncSpeaker(subject, speakerName)
       first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
-      lipSyncPrompt = ltxLipSyncPrompt(target, !first)
+      const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground)
+      lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot)
       onProgress?.(translate('lipSync.synthesizing', { current: 1, total: 1 }))
       const delivery = tts.elevenLabs
         ? { ...elevenLabsShotSpeech(shot, p, subject), subjects: p.subjects, text: speech.text }
@@ -1596,7 +1621,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       lipSyncDuration = joined.duration
       ensureNotCancelled(signal)
       if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
-      first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, {
+      first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, directed ? undefined : {
         prompt: ltxLipSyncFramePrompt(target, sceneForShot(shot, p)?.name),
         subject
       })
@@ -2551,6 +2576,8 @@ function mergeSceneAssets(next: Scene[], prev: Scene[]): Scene[] {
     ...fresh,
     id: old.id,
     plateAssetId: old.plateAssetId,
+    reversePlateAssetId: old.reversePlateAssetId,
+    reverseView: old.reverseView ?? fresh.reverseView,
     plateHistoryIds: old.plateHistoryIds,
     propSheetAssetId: old.propSheetAssetId,
     propSheetHistoryIds: old.propSheetHistoryIds,
@@ -2625,7 +2652,7 @@ export async function runExtractStoryboard(
   const keepApproved = Boolean(stage && isPlayApproved(project.current))
   // 같은 대본에서 다시 실행할 때 완료한 작업 그룹의 결과를 재사용한다.
   const durationPolicy = activeStoryboardDuration()
-  const playKey = `shot-plan-v6:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
+  const playKey = `shot-plan-${durationPolicy.cutProfile.strategy === 'coverage' ? 'v9' : 'v6'}:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
   const savedBatches = project.current.script.shotBatches
   const resumeBatches: Array<Record<string, unknown>[] | undefined> | undefined =
     savedBatches?.playKey === playKey

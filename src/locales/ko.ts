@@ -1483,6 +1483,11 @@ export default {
     "transcodeFailed": "자른 이미지를 변환하지 못했습니다."
   },
   "nodeInspector": {
+    "reverseView": "역방향에서 보이는 배경",
+    "reverseViewHint": "카메라가 반대 방향을 볼 때 보이는 장소와 고정된 기준물을 적어 주세요.",
+    "reversePlateGenerating": "역방향 배경을 만드는 중이에요…",
+    "reversePlateDraw": "역방향 배경 만들기",
+    "reverseScenePlate": "역방향 장면 기준 이미지",
     "actualImagePrompt": "이미지 생성 요청 프롬프트",
     "actualVideoPrompt": "영상 생성 요청 프롬프트",
     "anchorExample": "엘리베이터 문, 안내 데스크, 가스레인지 등 카메라에 담을 수 있는 사물",
@@ -2392,6 +2397,12 @@ export default {
     "production": "제작 과정"
   },
   "storyboard": {
+    "cameraSide": "배경을 보는 방향",
+    "cameraSideForward": "정방향",
+    "cameraSideReverse": "역방향",
+    "propState": "소품 소유와 전달",
+    "screenSide": "화면 왼쪽·오른쪽",
+    "foreground": "전경의 대화 상대",
     "shotDurationWarning": "이 샷은 {duration}초이고 현재 영상 연결은 최대 {max}초까지 지원해요. 대사와 동작을 유지하려면 현재 연결로 스토리보드를 다시 추출해 샷을 나눠 주세요.",
     "anchor": "기준 지점",
     "anchorExample": "안내 데스크 / 엘리베이터 문…",
@@ -2811,6 +2822,7 @@ export default {
     "generatePropViewsWithRefs": "참조 이미지 {count}장으로 소품 다각도 이미지를 만들고 있어요…",
     "generateKeyPropWithRefs": "참조 이미지 {count}장으로 주요 소품 이미지를 만들고 있어요…",
     "generateSceneWithRefs": "참조 이미지 {count}장으로 장면 기준 이미지를 만들고 있어요…",
+    "openingRoleConflict": "샷 {number}의 화자와 연출 지정이 일치하지 않습니다. 시작 프레임의 배역과 좌우를 확인해 주세요.",
     "frameFailed": "샷 {number} · {frame} 생성에 실패했습니다. ({reason})",
     "invalidFrame": "{frame} 파일을 사용할 수 없습니다({reason}).",
     "regenerated": "기존 캐릭터 참조 이미지로 샷 {number}을 다시 생성했어요.",

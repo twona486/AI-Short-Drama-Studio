@@ -1221,6 +1221,11 @@ export default {
     "transcodeFailed": "裁剪转码失败"
   },
   "nodeInspector": {
+    "reverseView": "反向视角的背景",
+    "reverseViewHint": "请描述相机朝反方向时看到的空间与固定地标。",
+    "reversePlateGenerating": "正在生成反向背景…",
+    "reversePlateDraw": "生成反向背景",
+    "reverseScenePlate": "反向场景参考图",
     "actualImagePrompt": "实际出图提示词",
     "actualVideoPrompt": "实际出视频提示词",
     "anchorExample": "电梯门、接待台、锅灶……摄像能对着的实物",
@@ -2127,6 +2132,12 @@ export default {
     "production": "制作流程"
   },
   "storyboard": {
+    "cameraSide": "背景视角",
+    "cameraSideForward": "正向",
+    "cameraSideReverse": "反向",
+    "propState": "道具归属与交接",
+    "screenSide": "画面左右",
+    "foreground": "前景中的对话对象",
     "anchor": "主锚",
     "anchorExample": "前台接待台 / 电梯门…",
     "animal": "动物",
@@ -2544,6 +2555,7 @@ export default {
     "generatePropViewsWithRefs": "生成道具多角度图（{count} 张参考）...",
     "generateKeyPropWithRefs": "生成关键道具图（{count} 张参考）...",
     "generateSceneWithRefs": "生成场景锚点图（{count} 张参考）...",
+    "openingRoleConflict": "第 {number} 镜的说话人与角色安排不一致。请确认起始帧的角色和左右位置。",
     "frameFailed": "第 {number} 镜{frame}没画出来：{reason}",
     "invalidFrame": "{frame}文件无效：{reason}",
     "regenerated": "第 {number} 段已用原人物参考图重新生成。",

@@ -110,10 +110,20 @@ export interface Shot {
   blocking?: string
   /** 시선과 몸이 향하는 방향. */
   eyeline?: string
+  /** 화면 왼쪽·오른쪽과 대화 축의 연속성. */
+  screenSide?: string
+  /** 초점 밖 전경에 걸리는 대화 상대의 어깨나 뒷머리. */
+  foreground?: string
+  /** 동일한 대화 축에서 보는 배경 방향. */
+  cameraSide?: 'forward' | 'reverse'
   /** 샷 간 연결. 시작 모습, 보이는 변화, 종료 상태를 기록한다. */
   continuity?: string
   /** 현재 샷의 주요 소품과 상태. */
   propFocus?: string
+  /** 샷 시작의 소품 소유와 상태, 샷 안의 전달 시점과 종료 상태. */
+  propState?: string
+  openingRoles?: { focusId?: ID; foregroundId?: ID; leftId?: ID; rightId?: ID; reaction?: boolean }
+  openingProps?: { name: string; ownerId?: ID; placement: string; visible?: boolean }[]
   /**
    * 동일한 샷의 시작, 동작, 반응, 종료를 담은 흑백 6컷 스토리 개요판.
    * 이미지에서는 구도를, 영상에서는 동작 순서를 참조한다.
@@ -438,6 +448,7 @@ export interface TextOverlay {
 
 /** 작품에 걸쳐 외형을 유지할 인물, 동물, 주요 사물. 이미지 생성에 다각도 참조를 사용한다. */
 export interface Subject {
+  wardrobe?: string
   id: ID
   name: string
   kind: 'person' | 'animal' | 'other'
@@ -507,6 +518,9 @@ export interface Scene {
   props?: string
   /** 4컷 배경 기준 이미지. */
   plateAssetId?: ID
+  reversePlateAssetId?: ID
+  /** 역방향에서 보이는 고정 기준물과 공간 배치. */
+  reverseView?: string
   /** 이 장면의 샷을 편집할 때 사용하는 와이드 마스터 프레임. */
   masterFrameAssetId?: ID
   /** 사용자가 이 장면의 시작 프레임에 마스터를 사용하도록 설정했는지 여부. */

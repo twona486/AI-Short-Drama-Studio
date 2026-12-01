@@ -35,7 +35,7 @@ import {
 } from '@/utils/visualStyle'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, preservesScreenText, normalizeCameraMovement, synthesizeVideoPerformance, isVideoPerformanceTemplate, videoPerformanceIssue, videoPerformanceSpec, videoPromptJsonHint } from '@/utils/shotPrompt'
 import { extractJsonText, parseJsonRobust } from '@/utils/jsonRepair'
-import { boundSubjectIds, inferSubjectsFromText, shotCastText, subjectMatchKeys } from '@/utils/consistency'
+import { boundSubjectIds, resolveOpeningRoles, matchSubject, inferSubjectsFromText, shotCastText, subjectMatchKeys } from '@/utils/consistency'
 import { sceneConflictsWithShot, shotMentionsScene } from '@/utils/shotPlace'
 import { isPlaceholderSpokenLine } from './dialogue'
 import { mergeContinuedPlay, playSceneHeadings } from '@/utils/playContinue'
@@ -324,8 +324,14 @@ export interface StoryboardShot {
   angle?: string
   blocking?: string
   eyeline?: string
+  screenSide?: string
+  foreground?: string
+  cameraSide?: Shot['cameraSide']
   continuity?: string
   propFocus?: string
+  propState?: string
+  openingRoles?: Shot['openingRoles']
+  openingProps?: Shot['openingProps']
 }
 
 export interface StoryboardResult {
@@ -752,6 +758,8 @@ interface ShotWorkBatch {
   previousHint?: string
   nextHint?: string
   ledger?: DialogueLine[]
+  priorSceneContext?: string
+  dialogueAxis?: string
 }
 
 function splitLongStoryBeat(text: string, maxChars: number): string[] {
@@ -940,10 +948,18 @@ function buildShotWorkBatches(play: string, targetBatches?: number): ShotWorkBat
 function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   const source = play.split(/\r?\n/)
   const ledger = dialogueLedger(play, names)
+  const speakersByScene = new Map<string | undefined, Map<string, number>>()
+  for (const line of ledger) {
+    const speakers = speakersByScene.get(line.scene) ?? new Map<string, number>()
+    speakers.set(line.speaker, (speakers.get(line.speaker) ?? 0) + 1)
+    speakersByScene.set(line.scene, speakers)
+  }
+  const sceneHeading = /^#+\s*(?:\d|장면|场景|scene)/i
   const batches: ShotWorkBatch[] = []
   let start = 0
   let count = 0
   let size = 0
+  let sceneStart = 0
   const linesByStart = new Map(ledger.map(line => [line.sourceIndex, line]))
   const continuation = new Set(ledger.flatMap(line =>
     source.slice(line.sourceIndex + 1, (line.endIndex ?? line.sourceIndex) + 1)
@@ -951,11 +967,18 @@ function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   ))
   const flush = (end: number) => {
     const excerpt = source.slice(start, end).join('\n').trim()
+    const lines = ledger.filter(line => line.sourceIndex >= start && line.sourceIndex < end)
+    const scene = lines[0]?.scene
+    const speakers = speakersByScene.get(scene)
+    const pair = speakers && [...speakers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([name]) => name)
+    const [left, right] = names.filter(name => pair?.includes(name))
     if (excerpt) batches.push({
       index: batches.length,
-      label: ledger.find(line => line.sourceIndex >= start && line.sourceIndex < end)?.scene || '대본 장면',
+      label: scene || '대본 장면',
       excerpt,
-      ledger: ledger.filter(line => line.sourceIndex >= start && line.sourceIndex < end)
+      ledger: lines,
+      priorSceneContext: source.slice(sceneStart, start).join('\n').trim().slice(-4000),
+      dialogueAxis: left && right ? `${left} is screen left (forward background when in focus). ${right} is screen right (reverse background when in focus).` : undefined
     })
     start = end
     count = 0
@@ -963,9 +986,10 @@ function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
   }
   source.forEach((line, index) => {
     if (!continuation.has(index) && (
-      (count > 0 && /^#+\s*(?:\d|장면|场景|scene)/i.test(line)) ||
+      (count > 0 && sceneHeading.test(line)) ||
       (size >= SHORT_PLAY_MAX_CHARS || count >= 10) && Boolean(line.trim())
     )) flush(index)
+    if (sceneHeading.test(line)) sceneStart = index
     if (linesByStart.has(index)) count++
     size += line.length + 1
   })
@@ -981,7 +1005,7 @@ function coverageBatchMessages(input: StoryboardInput, profile: VideoCutProfile,
   subjectNames: string[], sceneNames: string[], directives: string, estimate: number): LLMMessage[] {
   const ledger = batch.ledger || []
   const dialogue = ledger.length
-    ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once.'
+    ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once and the labeled speaker matches the acting and mouth movement in that shot. Stage actions that occur before the first line as silent coverage or inside the shot where that speaker delivers the line. Never shift dialogue to a neighboring shot just to cover an action.'
     : 'Copy original dialogue or narration verbatim into voiceover, including any explicit speaker labels.'
   return [
     {
@@ -991,16 +1015,19 @@ You are the cutting editor for this excerpt. Preserve the screenplay's character
 ${coverageRules(profile)}
 Aim for about ${estimate} shots. Add the shots needed for the script.
 ${dialogue}
-Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
+Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly. For every openingProps entry record only its opening state, retain off-frame ownership with visible=false, and use [] when there are no relevant props. Cross-check against the action immediately before the shot, especially who wears or holds each item. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","continuity":"opening → change → ending","propFocus":"featured prop or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
       content: `Established cast: ${subjectNames.join('、')}
 Established locations: ${sceneNames.join('、')}
 Film-wide continuity constraints: ${directives}
+Shared dialogue axis for this scene: ${batch.dialogueAxis || 'Use the screenplay staging.'} Keep these assignments across excerpts unless the script explicitly motivates a reversal. Apply them consistently in the foreground, eyeline, framing and visual prompt.
+Earlier action in this scene (continuity of location, positions and prop ownership only, never repeat it):
+${batch.priorSceneContext || ''}
 Previous excerpt ending for continuity only: ${batch.previousHint || ''}
 Next excerpt opening for continuity only: ${batch.nextHint || ''}
 Dialogue ledger:
@@ -1654,13 +1681,17 @@ Report visible facts only. Do not infer brands, specifications, prices, efficacy
     const subjectSystem = `You extract character records. Use every independent subsection under "## 캐릭터" (or the equivalent heading in an imported script) and any people, animals, products, or key subjects that appear, are seen through a keepsake or portrait, or exert visible pressure. Do not extract locations, shots, asset images, or prop lists. Include deceased parents and absent opponents when their ### records exist. Preserve names from the script. If someone has both a name and a role, put the most-used short name in name and the full identity and aliases in role for matching. Describe age, face shape, hair, build, wardrobe, shoes, accessories, and stable visual features. Do not only label someone the protagonist. Keep description focused on identity and appearance, with no place or weather. Character sheets will use four views on seamless white. Put all temporary states exclusively in stateVariants, including tears, expressions, injuries, wetness, stains, pose, and putting on, removing or holding a prop or accessory; use "none" when nothing changes. Write user-facing character descriptions and roles in Korean (한국어).
 ${productNote}
 Write one voicePrompt in English for every person, covering age and gender, timbre (raspy, bright, slow, nasal, or similar), speed and intensity, emotional tone, and an appropriate accent or speaking habit. Use one consistent voice in the entire film. For animal and other, use an empty string.
-Output JSON only: {"subjects":[{"name":"Short name","kind":"person|animal|other","description":"Stable physical identity and default wardrobe only, excluding location and temporary states","role":"Identity, dramatic function, and aliases","stateVariants":"Changes in this episode, or none","voicePrompt":"English vocal qualities and delivery, empty for non-person subjects","fromReference":false}]}. Before returning, verify a record for every ###, separate people who speak, act, or are seen, and a voicePrompt for every person.`
+Output JSON only: {"subjects":[{"name":"Short name","kind":"person|animal|other","description":"Stable physical identity and default wardrobe only, excluding location and temporary states","role":"Identity, dramatic function, and aliases"${input.cutProfile?.strategy === 'coverage' ? ',"wardrobe":"English base clothing only, no props or temporary accessories"' : ''},"stateVariants":"Changes in this episode, or none","voicePrompt":"English vocal qualities and delivery, empty for non-person subjects","fromReference":false}]}. Before returning, verify a record for every ###, separate people who speak, act, or are seen, and a voicePrompt for every person.`
 
+    const reverseViewRule = input.cutProfile?.strategy === 'coverage'
+      ? 'For each dialogue location, give a reverseView that names specific background landmarks visible looking back or across the same space from the opposite dialogue angle. The reverse view must have a different main landmark and perspective from the forward view.'
+      : ''
+    const reverseViewField = reverseViewRule ? ',"reverseView":"Viewpoint and landmarks visible in the opposite camera direction"' : ''
     const sceneSystem = `Extract only physical filming locations used in this episode. First use the script's environment and locations section, then explicit interior or exterior scene headings, then details in the body. Mark an unspecified interior or exterior as pending confirmation. Do not treat an event title as a place. Deduplicate locations and use a short location name, not a scene number.
 Describe unoccupied space, ground, architecture, weather, light and period objects supported by the script. Keep people, plot, action and dialogue out of the description, anchors and lighting. Mark unknown materials, furnishings or day/night state for confirmation. Use an actual fixed object or structure as the main anchor, or mark it pending. Write user-facing descriptions in natural Korean.
 ${productNote}
-${stylePriority}
-Return JSON only: {"aesthetic":"Overall tone of the film","h3Aesthetic":"English production aesthetic with concrete lighting, material, color and camera qualities","styleBrief":"Conflict and visual hook for this episode","colorPalette":"Visible colors","lightingNote":"Time and light source","scenes":[{"name":"Short location name","description":"At least 80 characters about the unoccupied space, ground, architecture, weather, movement, and lighting","mainAnchor":"Primary visual anchor","anchors":"Wide view; main anchor; ground and blocking area; light source or secondary anchor","lighting":"Time and light source"}]}
+${stylePriority}${reverseViewRule ? `\n${reverseViewRule}` : ''}
+Return JSON only: {"aesthetic":"Overall tone of the film","h3Aesthetic":"English production aesthetic with concrete lighting, material, color and camera qualities","styleBrief":"Conflict and visual hook for this episode","colorPalette":"Visible colors","lightingNote":"Time and light source","scenes":[{"name":"Short location name","description":"At least 80 characters about the unoccupied space, ground, architecture, weather, movement, and lighting","mainAnchor":"Primary visual anchor","anchors":"Wide view; main anchor; ground and blocking area; light source or secondary anchor","lighting":"Time and light source"${reverseViewField}]}
 Return a top-level object with a nonempty scenes array. Do not nest inside data or result or write scenes as an object.`
 
 
@@ -2791,10 +2822,13 @@ function pickBoundScene(
   return scenes.find((item) => shotMentionsScene(shot, item) && !sceneConflictsWithShot(shot, item))
 }
 
-function stampCastNames(prompt: string, chars: Subject[]): string {
+function stampCastNames(prompt: string, chars: Subject[], foreground?: string): string {
   const body = (prompt || '').trim()
   if (!chars.length) return body
-  const line = `Cast: ${chars.map((c) => c.name).join(', ')}. Match stable appearance to each reference. Include only this cast.`
+  const restriction = foreground
+    ? `Allow the named foreground partner as framed in this cue: ${foreground}.`
+    : 'Include only this cast.'
+  const line = `Cast: ${chars.map((c) => c.name).join(', ')}. Match stable appearance to each reference. ${restriction}`
   if (/(?:出场|등장|Cast)\s*[:：]/i.test(body) && chars.every((c) => body.includes(c.name))) return body
   return body ? `${body}\n${line}` : line
 }
@@ -2809,8 +2843,8 @@ function bindCastIntoShots(shots: StoryboardShot[], subjects: Subject[]): Storyb
     return {
       ...shot,
       subjectIds: ids,
-      visualPrompt: stampCastNames(shot.visualPrompt, chars),
-      videoPrompt: stampCastNames(shot.videoPrompt || '', chars)
+      visualPrompt: stampCastNames(shot.visualPrompt, chars, shot.foreground),
+      videoPrompt: stampCastNames(shot.videoPrompt || '', chars, shot.foreground)
     }
   })
 }
@@ -2876,6 +2910,7 @@ export function normalizeStoryboard(
     kind: asKind(s?.kind),
     description: String(s?.description || '').trim(),
     role: optStr(s?.role),
+    ...(optStr(s?.wardrobe) ? { wardrobe: optStr(s.wardrobe) } : {}),
     stateVariants: /^单一状态$/.test(String(s?.stateVariants ?? '').trim()) ? 'none' : optStr(s?.stateVariants),
     voicePrompt: normalizeVoicePrompt(s?.voicePrompt, asKind(s?.kind)),
     fromReference: Boolean(s?.fromReference)
@@ -2887,7 +2922,8 @@ export function normalizeStoryboard(
     description: String(s?.description || '').trim(),
     mainAnchor: optStr(s?.mainAnchor),
     anchors: optStr(s?.anchors),
-    lighting: optStr(s?.lighting)
+    lighting: optStr(s?.lighting),
+    ...(optStr(s?.reverseView) ? { reverseView: optStr(s.reverseView) } : {})
   }))
 
   if (subjects.length === 0) {
@@ -3009,6 +3045,17 @@ export function normalizeStoryboard(
       ownVideo && ownVideo !== visualPrompt && !isVideoPerformanceTemplate(ownVideo)
         ? ownVideo
         : synthesizeVideoPerformance(draftShot as Shot)
+    const coverage = options.cutProfile?.strategy === 'coverage'
+    const roleTokens = [
+      s?.openingRoles?.focus ?? s?.openingRoles?.focusId,
+      s?.openingRoles?.foreground ?? s?.openingRoles?.foregroundId,
+      s?.openingRoles?.left ?? s?.openingRoles?.leftId,
+      s?.openingRoles?.right ?? s?.openingRoles?.rightId
+    ]
+    const hasUnknownOpeningPerson = coverage && [
+      ...roleTokens,
+      ...(Array.isArray(s?.openingProps) ? s.openingProps.map((prop: any) => prop?.owner ?? prop?.ownerId) : [])
+    ].some(person => optStr(person) && !matchSubject(person, subjects))
 
     return {
       title: draftShot.title,
@@ -3029,8 +3076,28 @@ export function normalizeStoryboard(
       eyeline,
       continuity,
       propFocus,
-      ...(options.cutProfile?.strategy === 'coverage' && s?.angle ? { angle: optStr(s.angle) } : {}),
-      ...(s?.status === 'needs-review' ? { status: 'needs-review' as const } : {})
+      ...(coverage ? {
+        angle: optStr(s?.angle),
+        screenSide: optStr(s?.screenSide),
+        propState: optStr(s?.propState),
+        openingRoles: s?.openingRoles && {
+          focusId: matchSubject(s.openingRoles.focus ?? s.openingRoles.focusId, subjects)?.id,
+          foregroundId: matchSubject(s.openingRoles.foreground ?? s.openingRoles.foregroundId, subjects)?.id,
+          leftId: matchSubject(s.openingRoles.left ?? s.openingRoles.leftId, subjects)?.id,
+          rightId: matchSubject(s.openingRoles.right ?? s.openingRoles.rightId, subjects)?.id,
+          reaction: s.openingRoles.reaction === true
+        },
+        openingProps: Array.isArray(s?.openingProps) ? s.openingProps.flatMap((prop: any) => {
+          const name = optStr(prop?.name)
+          const placement = optStr(prop?.placement)
+          const owner = optStr(prop?.owner ?? prop?.ownerId)
+          const ownerId = owner && matchSubject(owner, subjects)?.id
+          return name && placement && (!owner || ownerId) ? [{ name, placement, ownerId, visible: prop.visible !== false }] : []
+        }) : undefined,
+        foreground: /^(?:empty|none|없음|无)$/i.test(optStr(s?.foreground) || '') ? undefined : optStr(s?.foreground),
+        cameraSide: s?.cameraSide === 'reverse' || s?.cameraSide === 'forward' ? s.cameraSide : undefined
+      } : {}),
+      ...(s?.status === 'needs-review' || hasUnknownOpeningPerson ? { status: 'needs-review' as const } : {})
     }
   })
 
@@ -3039,7 +3106,11 @@ export function normalizeStoryboard(
   const boundedShots = cut?.strategy === 'coverage'
     ? shots.flatMap(shot => splitShotByCoverage(shot, cut, options.dialogueLanguage))
     : durations?.length ? shots.flatMap(shot => splitStoryboardDuration(shot, durations)) : shots
-  const boundShots = bindCastIntoShots(boundedShots, subjects)
+  const reviewedShots = cut?.strategy === 'coverage' ? boundedShots.map(shot => {
+    const plan = resolveOpeningRoles(shot, subjects)
+    return plan?.conflict ? { ...shot, status: 'needs-review' as const } : shot
+  }) : boundedShots
+  const boundShots = bindCastIntoShots(reviewedShots, subjects)
   // 대사의 화자에 해당하는 캐릭터 카드에서 voicePrompt를 가져온다.
   // 영상 생성과 후반 더빙에 동일한 값을 전달한다.
   bindShotVoiceHints(boundShots, subjects)
@@ -3226,8 +3297,14 @@ export function storyboardToShots(
     ...(s.angle ? { angle: s.angle } : {}),
     blocking: s.blocking,
     eyeline: s.eyeline,
+    ...(s.screenSide ? { screenSide: s.screenSide } : {}),
+    ...(s.foreground ? { foreground: s.foreground } : {}),
+    ...(s.cameraSide ? { cameraSide: s.cameraSide } : {}),
     continuity: s.continuity,
     propFocus: s.propFocus,
+    ...(s.propState ? { propState: s.propState } : {}),
+    ...(s.openingRoles ? { openingRoles: s.openingRoles } : {}),
+    ...(s.openingProps ? { openingProps: s.openingProps } : {}),
     status: s.status || 'draft'
   }))
 }
