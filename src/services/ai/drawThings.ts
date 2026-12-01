@@ -142,10 +142,10 @@ export async function generateDrawThings(
     if (reply.kind === 'pixels') {
       const blob = await pixelsToPng(reply)
       throwIfAborted(signal)
-      return { blob, mimeType: 'image/png', prompt: input.prompt }
+      return { blob, mimeType: 'image/png', prompt: input.prompt, generation: { prompt, seed: reply.seed } }
     }
     if (reply.kind !== 'image') throw new Error(drawThingsReplyMessage(reply))
-    return { blob: new Blob([reply.data], { type: reply.mimeType }), mimeType: reply.mimeType, prompt: input.prompt }
+    return { blob: new Blob([reply.data], { type: reply.mimeType }), mimeType: reply.mimeType, prompt: input.prompt, generation: { prompt } }
   } finally {
     off()
     if (cancel) signal?.removeEventListener('abort', cancel)

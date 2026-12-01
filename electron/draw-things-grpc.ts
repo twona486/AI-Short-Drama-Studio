@@ -57,7 +57,7 @@ function modelComponents(file: string) {
   return definition ? [definition.text_encoder, definition.autoencoder] : []
 }
 
-function configuration(request: GenerateRequest, preset: Preset) {
+function configuration(request: GenerateRequest, preset: Preset, seed: number) {
   // Stable field IDs from Libraries/DataModels/Sources/config.fbs, including deprecated slots.
   const fields = {
     width: 1, height: 2, seed: 3, steps: 4, guidance: 5, strength: 6,
@@ -68,7 +68,7 @@ function configuration(request: GenerateRequest, preset: Preset) {
   builder.startObject(fields.resolutionDependentShift + 1)
   builder.addFieldInt16(fields.width, request.width / 64, 0)
   builder.addFieldInt16(fields.height, request.height / 64, 0)
-  builder.addFieldInt32(fields.seed, randomInt(0, 2 ** 32), 0)
+  builder.addFieldInt32(fields.seed, seed, 0)
   builder.addFieldInt32(fields.steps, preset.steps, 0)
   builder.addFieldFloat32(fields.guidance, preset.cfg_scale, 0)
   builder.addFieldFloat32(fields.strength, 1, 0)
@@ -218,6 +218,7 @@ async function generate(
   signal: AbortSignal, progress: (progress: DrawThingsProgress) => void, timeoutMs: number
 ): Promise<DrawThingsReply> {
   const { width, height } = request
+  const seed = randomInt(0, 2 ** 32)
   const [image, ...refs] = (request.referencePixels || []).map((pixels) => imageTensor(pixels, width, height))
   const call = client.makeServerStreamRequest(
     `${service}/GenerateImage`, serialize(generateRequest),
@@ -226,7 +227,7 @@ async function generate(
       image, scaleFactor: 1,
       hints: refs.length ? [{ hintType: 'shuffle', tensors: refs.map(tensor => ({ tensor, weight: 1 })) }] : [],
       prompt: request.prompt, negativePrompt: preset.references.min > 0 ? ' ' : '',
-      configuration: configuration(request, preset), user: 'Drama Flow Studio', device: 2, chunked: true,
+      configuration: configuration(request, preset, seed), user: 'Drama Flow Studio', device: 2, chunked: true,
       override: definition ? { models: Buffer.from(JSON.stringify([definition])) } : undefined,
       sharedSecret: request.sharedSecret || undefined
     },
@@ -251,7 +252,10 @@ async function generate(
           }
           chunks.push(Buffer.from(bytes))
         }
-        if (!reply.chunkState) result = outputPixels(Buffer.concat(chunks, length))
+        if (!reply.chunkState) {
+          const output = outputPixels(Buffer.concat(chunks, length))
+          result = output.kind === 'pixels' ? { ...output, seed } : output
+        }
       })
       call.on('error', (error: ServiceError) => resolve(
         result?.kind === 'invalidResponse' ? result : grpcError(error, true)

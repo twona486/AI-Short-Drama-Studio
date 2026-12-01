@@ -784,8 +784,9 @@ async function buildDigitalHumanVideo(
       const speechDuration = speechDurations.get(index) || planned[index]?.duration || durationFromSpeechText(parts[index])
       if (!speechBlob || !speechAssetId) throw new Error(translate('smartSpeech.audioPending', { p0: index + 1 }))
       running.add(index)
+      const pendingTask = p.speechWorkflow?.activeVideoTasks?.find((item) => item.index === index)
       const resumeTaskId =
-        (p.speechWorkflow?.activeVideoTasks || []).find((item) => item.index === index)?.taskId ||
+        pendingTask?.taskId ||
         (p.speechWorkflow?.activeVideoTaskSegmentIndex === index ? p.speechWorkflow.activeVideoTaskId : undefined) ||
         (todo[0] === index ? legacyTaskId : undefined)
       try {
@@ -816,11 +817,12 @@ async function buildDigitalHumanVideo(
             mode: 'I2VA',
             signal,
             resumeTaskId,
-            onTaskSubmitted: async (taskId) => {
+            resumedGeneration: pendingTask?.generation,
+            onTaskSubmitted: async (taskId, generation) => {
               await persistFlow((current) => {
                 const activeVideoTasks = [
                   ...(current.activeVideoTasks || []).filter((item) => item.index !== index),
-                  { index, taskId }
+                  { index, taskId, generation }
                 ].sort((a, b) => a.index - b.index)
                 return {
                   activeVideoTasks,
@@ -838,6 +840,7 @@ async function buildDigitalHumanVideo(
         const videoAsset = await assets.add(generated.blob, 'video', 'ai-generated', {
           filename: translate('smartSpeech.digitalFilename', { p0: String(index + 1).padStart(2, '0') }),
           prompt: generated.prompt,
+          generation: generated.generation,
           projectId: p.id,
           shotId: shotIds[index]
         })

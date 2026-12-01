@@ -46,6 +46,7 @@ export const useAssetsStore = defineStore('assets', () => {
     options: {
       filename?: string
       prompt?: string
+      generation?: Asset['generation']
       projectId?: string
       shotId?: string
     } = {}
@@ -64,6 +65,7 @@ export const useAssetsStore = defineStore('assets', () => {
       createdAt: Date.now(),
       source,
       prompt: options.prompt,
+      generation: options.generation,
       projectId: options.projectId,
       shotId: options.shotId
     }

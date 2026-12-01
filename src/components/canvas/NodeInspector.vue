@@ -47,6 +47,7 @@ import {
 } from '@/utils/nodePrompt'
 import { VISUAL_STYLE_LABEL } from '@/utils/visualStyle'
 import { resolvedCanvasReferenceAssetIds } from '@/services/canvas/references'
+import ShotCandidateCompare from '@/components/canvas/ShotCandidateCompare.vue'
 import ShotRefStrip from '@/components/canvas/ShotRefStrip.vue'
 import { normalizeH3GenMode, normalizeVideoGenModel, type AspectRatio, type CanvasNode, type H3VideoGenMode, type ID, type ShotAudioMode, type VideoGenModel, type VideoResolution, type VisualStyle } from '@/types'
 
@@ -64,6 +65,8 @@ const running = computed(() => (props.node ? isNodeRunning(props.node.id) : fals
 
 const continueHint = ref('')
 const pickerOpen = ref(false)
+const compareOpen = ref(false)
+watch(() => [project.current?.id, props.node?.id], () => { compareOpen.value = false })
 const optimizingPrompt = ref(false)
 const keepAmbientAudio = computed({
   get: () => project.current?.settings.keepAmbientAudio !== false,
@@ -1278,6 +1281,20 @@ async function optimizeVideoPrompt() {
         </p>
       </template>
 
+      <button
+        v-if="shot && (node.type === 'shotImage' || node.type === 'shotVideo') && (currentAssetId || historyIds.length)"
+        type="button"
+        class="hist-use compare-trigger"
+        @click="compareOpen = true"
+      >{{ $t('shotCandidates.title') }}</button>
+      <Teleport v-if="compareOpen && shot && (node.type === 'shotImage' || node.type === 'shotVideo')" to="body">
+        <ShotCandidateCompare
+          :node-id="node.id"
+          :shot="shot"
+          :kind="node.type === 'shotImage' ? 'image' : 'video'"
+          @close="compareOpen = false"
+        />
+      </Teleport>
       <div v-if="historyIds.length" class="hist">
         <span>{{ $t('nodeInspector.historyHint') }}</span>
         <div class="hist-row">
@@ -1650,6 +1667,15 @@ textarea {
   padding: 1px 0;
   color: var(--color-text-4);
   background: none;
+}
+.compare-trigger {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--color-text-2);
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-3);
 }
 .hist-use:hover {
   color: var(--color-accent);

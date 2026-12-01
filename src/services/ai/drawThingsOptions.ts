@@ -94,7 +94,7 @@ export type DrawThingsReply =
   | { kind: 'modelUnavailable'; models: string[] }
   | { kind: 'modelIncomplete'; models: string[]; missingComponents?: string[] }
   | { kind: 'image'; data: ArrayBuffer; mimeType: 'image/png' | 'image/jpeg' }
-  | { kind: 'pixels'; data: ArrayBuffer; width: number; height: number }
+  | { kind: 'pixels'; data: ArrayBuffer; width: number; height: number; seed?: number }
   | { kind: 'http'; status: number }
   | { kind: 'unsafeAddress' | 'offline' | 'timeout' | 'invalidResponse' | 'missingModel' | 'invalidRequest' | 'cancelled' | 'grpcSecret' | 'grpcSecretUnreadable' | 'connectionInterrupted' | 'grpcCompression' | 'referenceTooLarge' }
 
