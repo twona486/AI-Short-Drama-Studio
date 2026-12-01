@@ -2116,6 +2116,8 @@ export default {
     "production": "制作流程"
   },
   "storyboard": {
+    "screenSide": "画面左右",
+    "foreground": "前景中的对话对象",
     "anchor": "主锚",
     "anchorExample": "前台接待台 / 电梯门…",
     "animal": "动物",

@@ -110,6 +110,12 @@ export interface Shot {
   blocking?: string
   /** 시선과 몸이 향하는 방향. */
   eyeline?: string
+  /** 화면 왼쪽·오른쪽과 대화 축의 연속성. */
+  screenSide?: string
+  /** 초점 밖 전경에 걸리는 대화 상대의 어깨나 뒷머리. */
+  foreground?: string
+  /** 동일한 대화 축에서 보는 배경 방향. */
+  cameraSide?: 'forward' | 'reverse'
   /** 샷 간 연결. 시작 모습, 보이는 변화, 종료 상태를 기록한다. */
   continuity?: string
   /** 현재 샷의 주요 소품과 상태. */
