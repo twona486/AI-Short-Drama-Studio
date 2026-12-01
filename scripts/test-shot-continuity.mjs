@@ -19,7 +19,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
     duration: 5, cameraMovement: "static", audioMode: "none",
     videoPrompt: [
       "Beat 1 (0–4s): Haru holds out the skewer.",
-      "Beat 2 (4–8s): Nagi takes one bite.",
+      "Beat 2 (4–8s): The camera moves closer. Nagi takes one bite. Haru raises an empty hand.",
       "Beat 3 (8–13s): Haru links pinkies with Nagi.",
       "Show only segment 2 of 3 of this continuous action.",
       "Match stable appearance to each reference."
@@ -29,7 +29,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
   assert.match(prompt, /In 5 seconds/)
   assert.match(prompt, /Nagi takes one bite/)
   assert.match(prompt, /prop ownership/)
-  assert.doesNotMatch(prompt, /Beat|holds out|pinkies|each reference/)
+  assert.doesNotMatch(prompt, /Beat|holds out|pinkies|each reference|moves closer|raises an empty hand/)
 })
 
 test("새 커버리지 샷은 해당 샷의 편집 동작을 사용합니다", () => {
