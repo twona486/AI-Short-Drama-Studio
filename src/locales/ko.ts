@@ -1,4 +1,23 @@
 export default {
+  "generationCost": {
+    "estimate": "예상 약 {amount}",
+    "unavailable": "예상 불가",
+    "partial": "{estimate} · 예상 불가 {count}건",
+    "overThreshold": "{estimate}\n설정한 확인 기준 {limit} 이상이에요. 일괄 생성을 진행할까요?",
+    "threshold": "일괄 생성 비용 확인 기준 (USD)",
+    "thresholdHint": "예상 합계가 이 금액 이상이면 일괄 생성 확인 창에 안내해요.",
+    "title": "생성 비용",
+    "total": "누적 예상 비용 {amount}",
+    "unknown": "예상 금액을 알 수 없는 요청 {count}건",
+    "scope": "표시된 금액에는 이미지 출력 비용이 포함돼요. 프롬프트·참조 이미지 입력과 서비스 할인에 따라 청구액이 달라질 수 있어요.",
+    "empty": "아직 생성 비용 기록이 없어요.",
+    "shot": "샷 {number}",
+    "shared": "공용·독립 생성",
+    "date": "시각",
+    "shotColumn": "샷",
+    "service": "서비스·모델",
+    "amount": "예상 금액"
+  },
   realEsrgan: {
     label: 'Real-ESRGAN 마무리',
     hint: '클립을 4배로 확대해 디테일을 보정한 뒤 내보내기 해상도로 줄여요. 처음에는 약 50MB를 내려받아요. 5초 클립을 처리하는 데 수 분이 걸릴 수 있어요.',

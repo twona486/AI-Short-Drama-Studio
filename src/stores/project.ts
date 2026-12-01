@@ -1,3 +1,4 @@
+import type { GenerationCost } from '@/services/ai/generationPricing'
 import { ltxDesktopAudioMax } from '@/services/ai/capabilities/index'
 /**
  * 프로젝트 스토어.
@@ -12,6 +13,7 @@ import { t } from '@/i18n'
 import { ref, computed, watch, reactive } from 'vue'
 import {
   saveProject,
+  appendGenerationCost,
   loadProject,
   listProjects,
   deleteProject,
@@ -943,6 +945,20 @@ export const useProjectStore = defineStore('project', () => {
 
   /** 동시 생성으로 저장이 덮어써지는 것을 막기 위해 순서대로 저장한다. */
   let saveChain: Promise<void> = Promise.resolve()
+  async function recordGenerationCost(target: Project, entry: GenerationCost) {
+    const run = async () => {
+      const active = current.value
+      if (active?.id !== target.id) return appendGenerationCost(target, entry)
+      const entries = active.generationCosts ??= []
+      if (!entries.some((item) => item.id === entry.id)) entries.push(entry)
+      if (active.pendingGenerationCosts) delete active.pendingGenerationCosts[entry.id]
+      await saveProject(active)
+    }
+    const next = saveChain.then(run, run)
+    saveChain = next.catch(() => undefined)
+    return next
+  }
+
   async function save() {
     const run = async () => {
       if (!current.value) return
@@ -1032,6 +1048,7 @@ export const useProjectStore = defineStore('project', () => {
     setAspectRatio,
     setDefaultVideoResolution,
     setPlayApproved,
+    recordGenerationCost,
     save,
     remove,
     startAutoSave,

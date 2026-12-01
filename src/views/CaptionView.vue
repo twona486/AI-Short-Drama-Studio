@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { estimateSpeech, generationEstimateLabel, confirmGenerationBatch } from '@/services/ai/generationCosts'
 import { dialogueLanguage } from '@/utils/dialogueLanguage'
-import { confirmAction } from '@/utils/confirmAction'
 import { isElevenLabsTts } from '@/services/ai/elevenLabsTts'
 import { t as translate } from '@/i18n'
 
@@ -244,7 +244,7 @@ async function generateLine(shotId: string, batchSignal?: AbortSignal) {
     const speech = elevenLabs.value && current
       ? { ...elevenLabsShotSpeech(shot, current), subjects: current.subjects }
       : openAi.value && project.current ? openAiShotSpeech(shot, project.current) : { text, voice: ttsVoice.value }
-    const result = await generateSpeech({ ...speech, dialogueLanguage: dialogueLanguage(current?.settings.dialogueLanguage), signal })
+    const result = await generateSpeech({ ...speech, shotId, dialogueLanguage: dialogueLanguage(current?.settings.dialogueLanguage), signal })
     signal?.throwIfAborted()
     if (project.current?.id !== current?.id) return false
     await saveVoiceover(shot, result.blob, result.mimeType, text, result.elevenLabsRequest?.text)
@@ -258,6 +258,24 @@ async function generateLine(shotId: string, batchSignal?: AbortSignal) {
   }
 }
 
+function pendingVoiceIds() {
+  return [...new Set(lines.value
+    .filter((line) => line.shot && !isLipSyncShot(line.shot) && line.text.trim() && !generating.value.has(line.shotId))
+    .map((line) => line.shotId))]
+}
+
+function voiceEstimates(ids = pendingVoiceIds()) {
+  const current = project.current
+  if (isDigitalHuman.value || !current) return []
+  return ids.flatMap((id) => {
+    const shot = current.shots.find((item) => item.id === id)
+    if (!shot) return []
+    const speech = elevenLabs.value ? elevenLabsShotSpeech(shot, current)
+      : openAi.value ? openAiShotSpeech(shot, current) : { text: shot.voiceover.trim() }
+    return [estimateSpeech(speech)]
+  })
+}
+
 async function generateAllVoices() {
   if (generatingAll.value) return
   if (isDigitalHuman.value) {
@@ -265,15 +283,13 @@ async function generateAllVoices() {
     return
   }
   const projectId = project.current?.id
-  const todo = [...new Set(lines.value
-    .filter((line) => line.shot && !isLipSyncShot(line.shot) && line.text.trim() && !generating.value.has(line.shotId))
-    .map((line) => line.shotId))]
+  const todo = pendingVoiceIds()
   if (todo.length === 0) {
     toast.warn(translate('caption.noDialogueToVoice'))
     return
   }
   const message = translate('batch.voices', { count: todo.length })
-  if (!await confirmAction(`${message}\n${translate('batch.providerUsage')}`) || project.current?.id !== projectId || generatingAll.value) return
+  if (!await confirmGenerationBatch(message, voiceEstimates(todo)) || project.current?.id !== projectId || generatingAll.value) return
   generatingAll.value = true
   const batch = elevenLabs.value ? new AbortController() : undefined
   batchVoiceRequest.value = batch
@@ -426,6 +442,7 @@ function next() {
           @click="generateAllVoices"
         >
           {{ generatingAll ? $t('caption.generating') : $t('caption.generateAllTts') }}
+          <small>{{ generationEstimateLabel(voiceEstimates()) }}</small>
         </GradientButton>
         <GradientButton v-if="batchVoiceRequest" type="ghost" @click="batchVoiceRequest.abort()">{{ $t('common.cancel') }}</GradientButton>
         <GradientButton icon="→" @click="next">{{ $t('caption.next') }}</GradientButton>
@@ -528,6 +545,7 @@ function next() {
                   @click="generateLine(line.shotId)"
                 >
                   {{ line.audioAssetId ? $t('caption.regenerateVoice') : $t('caption.generateVoice') }}
+                  <small v-if="line.text.trim() && line.shot && !isLipSyncShot(line.shot)">{{ generationEstimateLabel(voiceEstimates([line.shotId])) }}</small>
                 </GradientButton>
               </div>
             </div>

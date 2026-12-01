@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { estimateImage, generationEstimateLabel, confirmGenerationBatch } from '@/services/ai/generationCosts'
 import { confirmAction } from '@/utils/confirmAction'
 import { t as translate } from '@/i18n'
 import { ref, computed, onMounted, shallowReactive } from 'vue'
@@ -316,7 +317,7 @@ async function confirmMissingCast() {
   const projectId = project.current?.id
   if (!cast.subjects.length && !cast.scenes.length) return
   const message = translate('batch.cast', { characters: cast.subjects.length, scenes: cast.scenes.length })
-  if (!await confirmAction(`${message}\n${translate('batch.providerUsage')}`) || project.current?.id !== projectId) return
+  if (!await confirmGenerationBatch(message, imageBatchCosts([], cast)) || project.current?.id !== projectId) return
   await generateMissingCast(cast)
 }
 
@@ -329,8 +330,20 @@ async function generateMissingCast(cast = pendingCast()) {
   }
 }
 
+function imageRequestEstimate() {
+  return estimateImage({ width: width.value, height: height.value, aspectRatio: aspectRatio.value })
+}
+
+function imageBatchCosts(targets = shots.value.filter((shot) => !shot.imageAssetId && !generating.value.has(shot.id)), cast = pendingCast()) {
+  return [
+    ...Array.from({ length: targets.length + cast.scenes.length }, imageRequestEstimate),
+    ...cast.subjects.map(() => estimateImage({ width: 1792, height: 1024, aspectRatio: '16:9' }))
+  ]
+}
+
 async function generateOne(shot: Shot, prepareCast = true) {
   if (!project.current || generating.value.has(shot.id)) return
+  const projectId = project.current.id
   generating.value.add(shot.id)
   const signal = drawThingsSignal(shot.id)
   try {
@@ -340,6 +353,7 @@ async function generateOne(shot: Shot, prepareCast = true) {
     }
     progress.value[shot.id] = translate('images.preparing')
     const { blobs: refBlobs, labels } = await collectRefBlobs(shot)
+    if (project.current?.id !== projectId) return
     const prompt = composeShotImagePrompt(
       shot,
       project.current,
@@ -358,6 +372,7 @@ async function generateOne(shot: Shot, prepareCast = true) {
         width: width.value,
         height: height.value,
         aspectRatio: aspectRatio.value,
+        shotId: shot.id,
         referenceImages: refBlobs.length > 0 ? refBlobs : undefined,
         referenceLabels: labels.length > 0 ? labels : undefined,
         model: imageModelForProject(project.current.pipelineMode),
@@ -367,6 +382,7 @@ async function generateOne(shot: Shot, prepareCast = true) {
         progress.value[shot.id] = msg
       }
     )
+    if (project.current?.id !== projectId) return
     progress.value[shot.id] = translate('images.progressSave')
     finishDrawThingsRequest(shot.id, signal)
     const asset = await assets.add(result.blob, 'image', 'ai-generated', {
@@ -406,7 +422,7 @@ async function generateAll() {
     return
   }
   const message = translate('batch.images', { shots: targets.length, characters: cast.subjects.length, scenes: cast.scenes.length })
-  if (!await confirmAction(`${message}\n${translate('batch.providerUsage')}`) || project.current?.id !== projectId) return
+  if (!await confirmGenerationBatch(message, imageBatchCosts(targets, cast)) || project.current?.id !== projectId) return
   await generateMissingCast(cast)
   for (const shot of targets) {
     if (project.current?.id !== projectId) break
@@ -571,6 +587,7 @@ function next() {
           @click="generateAll"
         >
           {{ generating.size > 0 ? $t('images.generatingCount', { p0: generating.size }) : $t('images.batchGenerate') }}
+          <small>{{ generationEstimateLabel(imageBatchCosts()) }}</small>
         </GradientButton>
         <GradientButton icon="→" @click="next">{{ $t('images.next') }}</GradientButton>
       </div>
@@ -591,6 +608,7 @@ function next() {
           @click="confirmMissingCast"
         >
           {{ missing.subjects.length || missing.scenes.length ? $t('images.generateMissing') : $t('images.allReady') }}
+          <small>{{ generationEstimateLabel(imageBatchCosts([], pendingCast())) }}</small>
         </GradientButton>
       </div>
       <div v-if="subjects.length === 0" class="pr-empty">
@@ -881,6 +899,7 @@ function next() {
             @click="generateOne(shot)"
           >
             {{ $t('common.generateImage') }}
+            <small>{{ generationEstimateLabel(imageBatchCosts([shot])) }}</small>
           </GradientButton>
           <template v-else>
             <GradientButton
@@ -891,6 +910,7 @@ function next() {
               @click="regenerate(shot)"
             >
               {{ $t('common.regenerate') }}
+              <small>{{ generationEstimateLabel(imageBatchCosts([shot])) }}</small>
             </GradientButton>
             <GradientButton
               size="sm"

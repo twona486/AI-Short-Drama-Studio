@@ -1,3 +1,4 @@
+import type { GenerationCost } from '@/services/ai/generationPricing'
 /**
  * 데스크톱 로컬 디렉터리와 브라우저 IndexedDB를 추상화한 저장 API
  */
@@ -38,6 +39,18 @@ function useFs() {
 
 export async function saveProject(project: Project): Promise<void> {
   return useFs() ? fsStore.saveProject(project) : idb.saveProject(project)
+}
+
+export async function appendGenerationCost(target: Project, entry: GenerationCost) {
+  if (useFs()) {
+    if (target.folderPath) await fsStore.appendGenerationCost(target.folderPath, target.id, entry)
+    return
+  }
+  const project = await idb.loadProject(target.id)
+  if (!project || project.generationCosts?.some((item) => item.id === entry.id)) return
+  project.generationCosts = [...project.generationCosts ?? [], entry]
+  if (project.pendingGenerationCosts) delete project.pendingGenerationCosts[entry.id]
+  await idb.saveProject(project)
 }
 
 export async function loadProject(id: string): Promise<Project | undefined> {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ltxCost } from '@/services/ai/ltxOptions'
+import { estimateLtx } from '@/services/ai/generationPricing'
+import { generationEstimateLabel } from '@/services/ai/generationCosts'
 import { t } from '@/i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AspectRatioSeg from '@/components/common/AspectRatioSeg.vue'
@@ -89,7 +90,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer, 
           <option v-for="n in durations" :key="n" :value="n">{{ $t('continuousCapture.seconds', { count: n }) }}</option>
         </select>
       </div>
-      <p v-if="ltxModel && !ltxDesktop" class="vset-block">{{ $t('ltx.cost', { cost: ltxCost(ltxModel, resolution, duration) }) }}</p>
+      <p v-if="ltxModel && !ltxDesktop" class="vset-block">{{ generationEstimateLabel([estimateLtx(ltxModel, resolution, duration)]) }}</p>
       <div v-if="showAudio && !ltxDesktop" class="vset-block">
         <span>{{ $t('smartSpeech.voice') }}</span>
         <DocAudioToggle :model-value="Boolean(audio)" @update:model-value="emit('update:audio', $event)" />

@@ -14,7 +14,8 @@ after(() => server.close())
 
 const { requestLtx } = await server.ssrLoadModule('/electron/ltx.ts')
 const { ltxRequestBody, pollLtxJob } = await server.ssrLoadModule('/src/services/ai/ltxJob.ts')
-const { ltxDuration, ltxDurationOptions, ltxCost } = await server.ssrLoadModule('/src/services/ai/ltxOptions.ts')
+const { ltxDuration, ltxDurationOptions } = await server.ssrLoadModule('/src/services/ai/ltxOptions.ts')
+const { estimateLtx } = await server.ssrLoadModule('/src/services/ai/generationPricing.ts')
 const { generateVideo } = await server.ssrLoadModule('/src/services/ai/video.ts')
 const { useSettingsStore } = await server.ssrLoadModule('/src/stores/settings.ts')
 const { saveAsset, setActiveProjectDir } = await server.ssrLoadModule('/src/services/storage/fs.ts')
@@ -32,7 +33,7 @@ test('문서의 가로·세로 해상도와 초 단가로 요청을 구성합니
     duration: 6, resolution: '1080x1920', fps: 24, generate_audio: false
   })
   assert.deepEqual(ltxDurationOptions('ltx-2-5-pro'), [6, 8, 10])
-  assert.equal(ltxCost('ltx-2-3-fast', '1080p', 6), '0.36')
+  assert.equal(estimateLtx('ltx-2-3-fast', '1080p', 6).usd, 0.36)
   let calls = 0
   const fetcher = async (url, options) => {
     calls++

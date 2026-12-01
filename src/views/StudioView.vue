@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectGenerationCosts from '@/components/canvas/ProjectGenerationCosts.vue'
 import { runEnterShortcut } from '@/utils/enterShortcut'
 import { confirmAction } from '@/utils/confirmAction'
 import { t as translate, uiPunctuation } from '@/i18n'
@@ -1227,6 +1228,7 @@ function goClassic() {
         {{ project.current.folderPath }}
       </span>
       <div class="spacer" />
+      <ProjectGenerationCosts v-if="project.current" :project="project.current" />
       <button class="icon-btn" :title="$t('studio.guide')" @click="guideOpen = true">
         <span class="guide-mark">?</span>
       </button>

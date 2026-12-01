@@ -28,7 +28,7 @@ export function isOpenAiImageModel(model: string) {
   return /^(gpt-image-|chatgpt-image-latest$)/i.test(model)
 }
 
-function imageSize(model: string, ratio: AspectRatio | undefined, width: number, height: number) {
+export function openAiImageSize(model: string, ratio: AspectRatio | undefined, width: number, height: number) {
   const inferred = width === height ? '1:1' : width > height ? '16:9' : '9:16'
   const shape = ratio && Object.hasOwn(WIDE_IMAGE_SIZES, ratio) ? ratio : inferred
   if (/^gpt-image-2(?:[.-]|$)/i.test(model)) return WIDE_IMAGE_SIZES[shape]
@@ -67,7 +67,7 @@ export async function openAiImageRequest(input: {
   const fields = {
     model: input.model,
     prompt: input.prompt,
-    size: imageSize(input.model, input.aspectRatio, input.width, input.height),
+    size: openAiImageSize(input.model, input.aspectRatio, input.width, input.height),
     quality: 'medium',
     output_format: 'png',
     background: 'auto',

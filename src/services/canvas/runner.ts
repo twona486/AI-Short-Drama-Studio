@@ -1,3 +1,5 @@
+import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
+import type { GenerationEstimate } from '@/services/ai/generationPricing'
 import { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
@@ -625,6 +627,7 @@ export async function generateShotBoard(shot: Shot, onProgress?: (msg: string) =
   const size = imageGenSize('shot', aspectRatio)
   const result = await generateImage(
     {
+      shotId: shot.id,
       prompt,
       style,
       width: size.width,
@@ -706,6 +709,7 @@ export async function generateShotImage(shot: Shot, onProgress?: (msg: string) =
   const size = imageGenSize('shot', aspectRatio)
   const result = await generateImage(
     {
+      shotId: shot.id,
       prompt,
       style,
       width: size.width,
@@ -905,6 +909,7 @@ async function renderShotFrame(
   try {
     result = await generateImage(
       {
+        shotId: shot.id,
         prompt,
         style: look.style,
         width: size.width,
@@ -1182,6 +1187,7 @@ async function regenerateDigitalHumanShot(
   onProgress?.('프로젝트 캐릭터 이미지를 유일한 참조로 사용해 같은 인물의 내레이션을 생성하는 중…')
   const result = await generateVideo(
     {
+      shotId: shot.id,
       imageBlob: referenceBlob,
       prompt: DIGITAL_HUMAN_VISUAL_LOCK,
       aesthetic: DIGITAL_HUMAN_AESTHETIC,
@@ -1486,6 +1492,96 @@ export function rebindShotScenes() {
   }
 }
 
+function estimateShotImage(p: Project, shot: Shot, kind: 'shotImage' | 'shotBoard' | 'shotVideo') {
+  const aspectRatio = shotNodeAspect(p, shot.id, kind)
+  return estimateImage({ ...imageGenSize('shot', aspectRatio), aspectRatio })
+}
+
+function estimateMissingReferences(p: Project, shot: Shot, cast = subjectsForShot(shot, p), seen = new Set<string>()) {
+  const scene = sceneAssetForShot(shot, p)
+  const missing = cast.filter((subject) => !subject.designSheetAssetId).map((subject) => subject.id)
+  if (scene && !scene.plateAssetId) missing.push(scene.id)
+  return missing.flatMap((id) => {
+    if (seen.has(id)) return []
+    seen.add(id)
+    return [estimateImage({ ...imageGenSize('sheet'), aspectRatio: '16:9' })]
+  })
+}
+
+export function estimateShotFrameCosts(shot: Shot, seen = new Set<string>()): GenerationEstimate[] {
+  const p = useProjectStore().current
+  if (!p) return []
+  const frame = estimateShotImage(p, shot, 'shotImage')
+  const refs = videoRequiresStoryboard(p) && !shotUsesFrames(shot, p) && !shot.boardAssetId
+    ? [estimateShotImage(p, shot, 'shotBoard')]
+    : estimateMissingReferences(p, shot, usesSceneOpening(shot, p) ? openingFrameCast(shot, p) : undefined, seen)
+  return [frame, frame, ...refs]
+}
+
+export function estimateShotVideoCosts(shot: Shot): GenerationEstimate[] {
+  const p = useProjectStore().current
+  if (!p) return []
+  const videoModel = canvasVideoModelForShot(shot)
+  const profile = videoProfileById(canvasVideoNodeForShot(shot)?.data.videoProfileId || shot.videoProfileId)
+  const videoResolution = canvasVideoResolutionForShot(shot, videoModel)
+  const estimates = [estimateVideo({
+    videoProfileId: profile?.id, videoModel, videoResolution, duration: shot.duration, resumeTaskId: shot.videoTaskId
+  })]
+  if (!usesLtxShotVideo(shot) || isLtxTask(shot.videoTaskId)) return estimates
+  const lipSync = shot.audioMode === 'ltx-lip-sync'
+  if (lipSync) estimates.push(estimateSpeech({ text: shot.voiceover ?? '' }))
+  if (lipSync ? !shot.lipSyncFrame?.assetId : !shot.firstFrameAssetId) {
+    estimates.push(estimateShotImage(p, shot, 'shotVideo'), ...estimateMissingReferences(p, shot, []))
+  }
+  return estimates
+}
+
+export function estimateCanvasNodeCosts(id: string, seen = new Set<string>()): GenerationEstimate[] {
+  const p = useProjectStore().current
+  const node = p?.canvas?.nodes.find((item) => item.id === id)
+  if (!node || !p) return []
+  const shot = p.shots.find((item) => item.id === node.data.shotId)
+  switch (node.type) {
+    case 'shotVideo': return shot ? estimateShotVideoCosts(shot) : []
+    case 'shotFrames': return shot ? estimateShotFrameCosts(shot, seen) : []
+    case 'shotBoard':
+      if (shot && videoRequiresStoryboard(p)) return [estimateShotImage(p, shot, 'shotBoard')]
+      // A board node generates a keyframe in projects without storyboards.
+    case 'shotImage':
+      if (!shot) return []
+      return [
+        estimateShotImage(p, shot, 'shotImage'),
+        ...(videoRequiresStoryboard(p) && !shot.boardAssetId
+          ? [estimateShotImage(p, shot, 'shotBoard')] : estimateMissingReferences(p, shot, undefined, seen))
+      ]
+    case 'subject':
+    case 'prop':
+    case 'sceneProps':
+    case 'scene': return [estimateImage({ ...imageGenSize('sheet'), aspectRatio: '16:9' })]
+    case 'imageGen': {
+      const aspectRatio = canvasNodeAspect(node, p.settings.aspectRatio)
+      return [estimateImage({ ...imageGenSize('shot', aspectRatio), aspectRatio, model: imageModelForProject(p.pipelineMode) })]
+    }
+    case 'audio': {
+      if (!shot || !needsExternalTts(shot, p)) return []
+      const cfg = getTtsConfig()
+      const speech = cfg.elevenLabs ? elevenLabsShotSpeech(shot, p)
+        : cfg.openAi ? openAiShotSpeech(shot, p) : { text: shot.voiceover ?? '' }
+      return [estimateSpeech(speech, cfg)]
+    }
+    default: return []
+  }
+}
+
+export function estimateCanvasGroupCosts(groupId: string, ids = pendingGroupGenerationIds(groupId)) {
+  const seen = new Set<string>()
+  const estimates = ids.flatMap((id) => estimateCanvasNodeCosts(id, seen))
+  if (ids.length && groupId === 'group-videos') {
+    estimates.push(...pendingShotFramesForVideo().flatMap((shot) => estimateShotFrameCosts(shot, seen)))
+  }
+  return estimates
+}
+
 async function prepareLtxShotStart(
   shot: Shot,
   p: Project,
@@ -1605,7 +1701,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const delivery = tts.elevenLabs
         ? { ...elevenLabsShotSpeech(shot, p, subject), subjects: p.subjects, text: speech.text }
         : speech
-      const result = await generateSpeech({ ...delivery, signal })
+      const result = await generateSpeech({ shotId: shot.id, ...delivery, signal })
       if (result.elevenLabsRequest && project.current?.id === p.id) {
         project.updateShot(shot.id, { elevenLabsSentText: result.elevenLabsRequest.text })
       }
@@ -1636,6 +1732,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     const duration = nearestVideoDuration(shot.duration, videoDurationCapability({ profile, resolution: videoResolution }).durations)
     if (!resuming && !lipSyncWav && ltxShotSpeechTooFast(shot, duration)) onProgress?.(translate('ltx.speechTooFast', { seconds: duration }))
     const result = await generateVideo({
+      shotId: shot.id,
       prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
       lipSyncWav,
       imageBlob: first,
@@ -1775,6 +1872,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       onProgress?.('노드의 전체 프롬프트로 시작·끝 프레임 영상을 생성하는 중…')
       const result = await generateVideo(
         {
+          shotId: shot.id,
           imageBlob: firstBlob,
           lastFrameBlob: lastBlob,
           prompt: officialPrompt,
@@ -1942,6 +2040,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
   onProgress?.(`영상 생성 중(${slotNames.join(uiPunctuation.listSeparator)})…`)
   const result = await generateVideo(
     {
+      shotId: shot.id,
       imageBlob: blobs[0],
       referenceImages: blobs.slice(1),
       prompt: officialPrompt,
@@ -2224,7 +2323,7 @@ export async function generateShotAudio(shot: Shot, onProgress?: (msg: string) =
   let elevenLabsSentText: string | undefined
   if (speech) {
     onProgress?.('내레이션을 합성하는 중…')
-    const result = await generateSpeech({ ...speech, signal })
+    const result = await generateSpeech({ shotId: shot.id, ...speech, signal })
     blob = result.blob
     durationMs = result.durationMs
     elevenLabsSentText = result.elevenLabsRequest?.text
@@ -2257,6 +2356,7 @@ export async function generateShotAudio(shot: Shot, onProgress?: (msg: string) =
       .filter(Boolean)
       .join('；')
     const result = await generateSpeech({
+      shotId: shot.id,
       text,
       voice: p.settings.ttsVoice,
       dialogueLanguage: dialogueLanguage(p.settings.dialogueLanguage),

@@ -1,3 +1,4 @@
+import { captureGenerationCost, estimateImage } from "./generationCosts"
 import type { MediaGeneration } from '@/types/asset'
 import { prepareMediaPrompt } from './mediaPrompt'
 import { t, uiPunctuation } from '@/i18n'
@@ -36,6 +37,7 @@ import { DRAW_THINGS_PROVIDER, drawThingsReferenceCapability, isDrawThingsGrpc }
 import { generateDrawThings } from './drawThings'
 
 export interface ImageGenInput {
+  shotId?: string
   prompt: string
   style: VisualStyle
   width: number
@@ -597,7 +599,9 @@ export async function generateImage(
   onProgress?: (msg: string) => void
 ): Promise<ImageGenOutput> {
   const config = imageConfig(input.model)
+  const record = captureGenerationCost(estimateImage(input), input.shotId)
   const result = await requestImage(input, config, onProgress)
+  if (getAIMode() === 'real') await record()
   return {
     ...result,
     generation: {

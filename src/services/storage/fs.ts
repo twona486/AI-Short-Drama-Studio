@@ -9,6 +9,7 @@
  */
 
 import { toRaw } from 'vue'
+import type { GenerationCost } from '@/services/ai/generationPricing'
 import type { Asset, Project } from '@/types'
 import { desktop, isDesktop, blobFromPath, bufferFromBlob } from '@/services/desktop'
 import { localizeProject } from './defaultNames'
@@ -75,6 +76,19 @@ export async function saveProject(project: Project): Promise<void> {
   const plain = { ...toPlain(project), defaultNamesLocalized: true }
   await withFileQueue(jsonPath, () => desktop().writeText(jsonPath, JSON.stringify(plain, null, 2), true))
   activeDir = dir
+}
+
+export async function appendGenerationCost(folderPath: string, projectId: string, entry: GenerationCost) {
+  const api = desktop()
+  const jsonPath = await api.join(folderPath, 'project.json')
+  await withFileQueue(jsonPath, async () => {
+    if (!await api.exists(jsonPath)) return
+    const project: Project = JSON.parse(await api.readText(jsonPath))
+    if (project.id !== projectId || project.generationCosts?.some((item) => item.id === entry.id)) return
+    project.generationCosts = [...project.generationCosts ?? [], entry]
+    if (project.pendingGenerationCosts) delete project.pendingGenerationCosts[entry.id]
+    await api.writeText(jsonPath, JSON.stringify(project, null, 2), true)
+  })
 }
 
 export async function loadProject(id: string): Promise<Project | undefined> {

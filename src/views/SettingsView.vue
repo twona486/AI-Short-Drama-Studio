@@ -32,6 +32,15 @@ const settings = useSettingsStore()
 const assets = useAssetsStore()
 const toast = useToastStore()
 
+function setBatchCostThreshold(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (input.validity.valid && Number.isFinite(input.valueAsNumber)) {
+    settings.update({ batchCostThresholdUsd: input.valueAsNumber })
+  } else {
+    input.value = String(settings.config.batchCostThresholdUsd)
+  }
+}
+
 async function setDialogueLanguage(event: Event) {
   if (!project.current) return
   project.setSettings({ dialogueLanguage: dialogueLanguage((event.target as HTMLSelectElement).value) })
@@ -605,6 +614,12 @@ function navReady(id: SettingsSection) {
         </p>
 
         <div v-else-if="section === 'system'" class="sys">
+          <section class="panel">
+            <label for="batch-cost-threshold">{{ $t('generationCost.threshold') }}</label>
+            <p class="card-desc">{{ $t('generationCost.thresholdHint') }}</p>
+            <input id="batch-cost-threshold" type="number" min="0" step="0.01" required
+              :value="settings.config.batchCostThresholdUsd" @change="setBatchCostThreshold" />
+          </section>
           <section class="panel">
             <h2>{{ $t('settingsWorkflow.appearance') }}</h2>
             <p class="card-desc">{{ $t('settingsWorkflow.appearanceHint') }}</p>

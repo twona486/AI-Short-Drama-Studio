@@ -1,6 +1,25 @@
 import ko from './ko'
 
 export default {
+  "generationCost": {
+    "estimate": "预计约 {amount}",
+    "unavailable": "无法估算",
+    "partial": "{estimate} · {count} 项无法估算",
+    "overThreshold": "{estimate}\n已达到设置的确认金额 {limit}。要继续批量生成吗？",
+    "threshold": "批量生成费用确认金额（美元）",
+    "thresholdHint": "预计总费用达到该金额时，会在批量生成确认窗口中提示。",
+    "title": "生成费用",
+    "total": "累计预计费用 {amount}",
+    "unknown": "{count} 项请求无法估算费用",
+    "scope": "显示的金额包含图片输出费用。提示词、参考图片输入和服务折扣可能影响实际账单。",
+    "empty": "暂无生成费用记录。",
+    "shot": "分镜 {number}",
+    "shared": "共享或独立生成",
+    "date": "时间",
+    "shotColumn": "分镜",
+    "service": "服务与模型",
+    "amount": "预计费用"
+  },
   realEsrgan: {
     label: 'Real-ESRGAN 后期增强',
     hint: '将片段放大 4 倍以增强细节，再缩至导出分辨率。首次使用需要下载约 50 MB。处理 5 秒片段可能需要几分钟。',

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { generationEstimateLabel } from '@/services/ai/generationCosts'
+import { estimateCanvasNodeCosts } from '@/services/canvas/runner'
 import ElevenLabsVoiceSelect from '@/components/settings/ElevenLabsVoiceSelect.vue'
 import { projectImageProfileId, getImageConfig } from '@/services/ai/runtime'
 import { isElevenLabsTts } from '@/services/ai/elevenLabsTts'
@@ -1057,6 +1059,7 @@ const cropStyle = computed(() => ({
           </button>
           <button v-if="genLabel" type="button" :disabled="generating || gateBlocked || !!toolBusy" @click="generateThis">
             <span>↺</span>{{ isVideoNode || !hasAsset ? genLabel : $t('pipelineNode.redraw') }}
+            <small>{{ generationEstimateLabel(estimateCanvasNodeCosts(id)) }}</small>
           </button>
           <button
             v-if="type === 'shotVideo' && isH3VideoNode"
@@ -1393,6 +1396,7 @@ const cropStyle = computed(() => ({
           @click="generateThis"
         >
           ↑
+          <small>{{ generationEstimateLabel(estimateCanvasNodeCosts(id)) }}</small>
         </button>
       </div>
       </div>
