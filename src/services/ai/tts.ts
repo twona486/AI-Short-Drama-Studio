@@ -1,3 +1,4 @@
+import { captureGenerationCost, estimateSpeech } from "./generationCosts"
 import { DIALOGUE_LANGUAGES, dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { directElevenLabsDelivery, loadElevenLabsVoices, recommendProjectElevenLabsVoice, type ElevenLabsDeliveryContext } from './elevenLabsDelivery'
 import type { ElevenLabsSpeechRequest } from './elevenLabsTts'
@@ -10,6 +11,7 @@ import { spokenTextOnly } from './dialogue'
 import { getTtsConfig } from './runtime'
 
 export interface TTSInput {
+  shotId?: string
   text: string
   voice?: string
   language?: 'Chinese' | 'English' | 'Auto'
@@ -314,6 +316,14 @@ export function compatibleVoice(model: string, requested?: string): string {
 
 export async function generateSpeech(input: TTSInput): Promise<TTSOutput> {
   const cfg = getTtsConfig()
+  const estimate = estimateSpeech(input, cfg)
+  const record = captureGenerationCost(estimate, input.shotId)
+  const result = await requestSpeech(input, cfg)
+  await record(result.elevenLabsRequest ? estimateSpeech({ text: result.elevenLabsRequest.text, model: result.model }, cfg) : estimate)
+  return result
+}
+
+async function requestSpeech(input: TTSInput, cfg: ReturnType<typeof getTtsConfig>): Promise<TTSOutput> {
   const model = input.model?.trim() || cfg.model
   const projectLanguage = dialogueLanguage(input.dialogueLanguage)
   if (cfg.elevenLabs) {

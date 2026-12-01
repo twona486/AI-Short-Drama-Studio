@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { generationEstimateLabel, confirmGenerationBatch } from '@/services/ai/generationCosts'
+import { estimateShotVideoCosts, estimateShotFrameCosts } from '@/services/canvas/runner'
 import { confirmAction } from '@/utils/confirmAction'
 import { t as translate } from '@/i18n'
 import { ref, computed, onMounted } from 'vue'
@@ -92,7 +94,7 @@ async function confirmAllFrames() {
   const projectId = project.current?.id
   if (!targets.length || drawingFrames.value) return
   const message = translate('batch.frames', { count: targets.length })
-  if (!await confirmAction(`${message}\n${translate('batch.providerUsage')}`) || project.current?.id !== projectId) return
+  if (!await confirmGenerationBatch(message, targets.flatMap((shot) => estimateShotFrameCosts(shot))) || project.current?.id !== projectId) return
   await generateAllFrames(targets)
 }
 
@@ -301,20 +303,27 @@ async function generateOne(shot: Shot) {
   }
 }
 
+function pendingVideos() {
+  return shots.value.filter((shot) => !shot.videoAssetId && !generating.value.has(shot.id))
+    .sort((a, b) => a.index - b.index)
+}
+
+function videoBatchCosts(targets = pendingVideos(), frames = fl2vaChain.value ? shotsWithoutFrames.value : []) {
+  const seen = new Set<string>()
+  return [...targets.flatMap(estimateShotVideoCosts), ...frames.flatMap((shot) => estimateShotFrameCosts(shot, seen))]
+}
+
 async function generateAll() {
   const projectId = project.current?.id
   if (drawingFrames.value) return
   const frames = fl2vaChain.value ? shotsWithoutFrames.value : []
-  const targets = shots.value
-    .filter((shot) => !shot.videoAssetId && !generating.value.has(shot.id))
-    .sort((a, b) => a.index - b.index)
+  const targets = pendingVideos()
   if (!targets.length) return
   const message = [
     translate('batch.videos', { count: targets.length }),
-    frames.length ? translate('batch.extraFrames', { count: frames.length }) : '',
-    translate('batch.providerUsage')
+    frames.length ? translate('batch.extraFrames', { count: frames.length }) : ''
   ].filter(Boolean).join('\n')
-  if (!await confirmAction(message) || project.current?.id !== projectId || drawingFrames.value) return
+  if (!await confirmGenerationBatch(message, videoBatchCosts(targets, frames)) || project.current?.id !== projectId || drawingFrames.value) return
   await generateAllFrames(frames)
   if (project.current?.id !== projectId) return
   // 현재 샷의 시작 프레임은 이전 영상의 끝 프레임이다.
@@ -383,6 +392,7 @@ async function next() {
                 ? $t('videos.drawFrames', { p0: shotsWithoutFrames.length })
                 : $t('videos.firstLastReady')
           }}
+          <small>{{ generationEstimateLabel(shotsWithoutFrames.flatMap((shot) => estimateShotFrameCosts(shot))) }}</small>
         </GradientButton>
         <GradientButton
           icon="✨"
@@ -397,6 +407,7 @@ async function next() {
                 ? $t('videos.generateSequentially')
                 : $t('videos.generateAll')
           }}
+          <small>{{ generationEstimateLabel(videoBatchCosts()) }}</small>
         </GradientButton>
         <GradientButton icon="→" @click="next">{{ $t('videos.next') }}</GradientButton>
       </div>
@@ -611,6 +622,7 @@ async function next() {
             @click="generateOne(shot)"
           >
             {{ $t('common.generateVideo') }}
+            <small>{{ generationEstimateLabel(estimateShotVideoCosts(shot)) }}</small>
           </GradientButton>
           <GradientButton
             v-else
@@ -621,6 +633,7 @@ async function next() {
             @click="generateOne(shot)"
           >
             {{ $t('common.regenerate') }}
+            <small>{{ generationEstimateLabel(estimateShotVideoCosts(shot)) }}</small>
           </GradientButton>
           <GradientButton
             size="sm"

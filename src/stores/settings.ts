@@ -138,6 +138,7 @@ export interface AppSettings {
   musics: NamedEndpoint[]
   activeMusicId: string
   /** 사용자가 가져온 연출 매뉴얼이다. 스킬 메뉴에서 내 스킬을 선택하면 사용한다. */
+  batchCostThresholdUsd: number
   directorSkill: DirectorSkillDoc | null
   /**
    * 캔버스 에이전트가 현재 사용하는 스토리보드 스킬이다.
@@ -526,6 +527,7 @@ function buildDefaults(): AppSettings {
     music: asEndpoint(musicFirst),
     musics: [musicFirst],
     activeMusicId: musicFirst.id,
+    batchCostThresholdUsd: 1,
     directorSkill: null,
     activeStorySkillId: GENERAL_STORY_SKILL_ID,
     storyStyleId: GENERAL_STORY_SKILL_ID,
@@ -833,6 +835,9 @@ function parseSettings(raw: string | null) {
       music: music.active,
       musics: music.list,
       activeMusicId: music.activeId,
+      batchCostThresholdUsd: typeof parsed.batchCostThresholdUsd === "number" &&
+        Number.isFinite(parsed.batchCostThresholdUsd) && parsed.batchCostThresholdUsd >= 0
+        ? parsed.batchCostThresholdUsd : defaults.batchCostThresholdUsd,
       directorSkill: normalizeDirectorSkill(parsed.directorSkill),
       storyStyleId: resolveStoryPreference(parsed.storyStyleId, parsed.activeStorySkillId, 'style', Boolean(normalizeDirectorSkill(parsed.directorSkill))),
       storyGenreId: resolveStoryPreference(parsed.storyGenreId, parsed.activeStorySkillId, 'genre', Boolean(normalizeDirectorSkill(parsed.directorSkill))),

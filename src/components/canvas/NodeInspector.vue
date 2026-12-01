@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { generationEstimateLabel } from '@/services/ai/generationCosts'
+import { estimateCanvasNodeCosts } from '@/services/canvas/runner'
 import { projectImageProfileId, getImageConfig } from '@/services/ai/runtime'
 import { isElevenLabsTts } from '@/services/ai/elevenLabsTts'
 import { isOpenAiTts } from '@/services/ai/openAiTts'
@@ -1414,6 +1416,7 @@ async function optimizeVideoPrompt() {
         @click="run"
       >
         {{ gateBlocked ? $t('nodeInspector.approveScriptFirst') : actionLabel }}
+        <small v-if="!gateBlocked">{{ generationEstimateLabel(estimateCanvasNodeCosts(node.id)) }}</small>
       </GradientButton>
       <GradientButton
         v-if="node.type === 'final' && hasAsset"

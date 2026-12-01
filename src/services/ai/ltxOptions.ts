@@ -20,12 +20,6 @@ export function ltxDuration(raw: number, model?: string, resolution?: string) {
   )
 }
 
-export function ltxCost(model: string, resolution: string, duration: number) {
-  const rates = [[3, 6], [4, 8], [9, 13], [12, 17]]
-  const rate = rates[LTX_MODELS.indexOf(model)] ?? rates[0]
-  return (rate[resolution === '1080p' ? 1 : 0] * duration / 100).toFixed(2)
-}
-
 export type LtxBody = {
   image_uri: string
   last_frame_uri?: string

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { confirmAction } from '@/utils/confirmAction'
+import { confirmGenerationBatch, generationEstimateLabel } from '@/services/ai/generationCosts'
 import { t as translate } from '@/i18n'
 import zh from '@/locales/zh'
 import { computed } from 'vue'
 import { useProjectStore, useToastStore } from '@/stores'
-import { groupGenerateJobId, pendingGroupGenerationIds, pendingShotFramesForVideo, runExtractGroup, runGenerateGroup } from '@/services/canvas/runner'
+import { estimateCanvasGroupCosts, groupGenerateJobId, pendingGroupGenerationIds, pendingShotFramesForVideo, runExtractGroup, runGenerateGroup } from '@/services/canvas/runner'
 import { isNodeRunning } from '@/services/canvas/jobs'
 import { isPlayReady } from '@/services/ai'
 import { friendlyAiError, shouldToastAiError } from '@/services/ai/abort'
@@ -128,10 +128,9 @@ async function generateAll(ev: Event) {
     const frames = props.data.kind === 'video' ? pendingShotFramesForVideo().length : 0
     const message = [
       translate('batch.group', { name: label.value, count: pending.length }),
-      frames ? translate('batch.extraFrames', { count: frames }) : '',
-      translate('batch.providerUsage')
+      frames ? translate('batch.extraFrames', { count: frames }) : ''
     ].filter(Boolean).join('\n')
-    if (!await confirmAction(message) || project.current?.id !== projectId || busy.value) return
+    if (!await confirmGenerationBatch(message, estimateCanvasGroupCosts(props.id, pending)) || project.current?.id !== projectId || busy.value) return
     await runGenerateGroup(props.id, undefined, undefined, pending)
     toast.success(
       props.data.kind === 'subject'
@@ -178,6 +177,7 @@ async function generateAll(ev: Event) {
           @pointerdown.stop
         >
           {{ genLabel }}
+          <small>{{ generationEstimateLabel(estimateCanvasGroupCosts(id)) }}</small>
         </button>
       </div>
     </div>

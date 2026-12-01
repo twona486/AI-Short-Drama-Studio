@@ -1,3 +1,4 @@
+import { captureGenerationCost, estimateImage } from "./generationCosts"
 import { prepareMediaPrompt } from './mediaPrompt'
 import { t, uiPunctuation } from '@/i18n'
 /**
@@ -35,6 +36,7 @@ import { DRAW_THINGS_PROVIDER, drawThingsReferenceCapability, isDrawThingsGrpc }
 import { generateDrawThings } from './drawThings'
 
 export interface ImageGenInput {
+  shotId?: string
   prompt: string
   style: VisualStyle
   width: number
@@ -594,6 +596,16 @@ async function realZealmanImage(
 }
 
 export async function generateImage(
+  input: ImageGenInput,
+  onProgress?: (msg: string) => void
+): Promise<ImageGenOutput> {
+  const record = captureGenerationCost(estimateImage(input), input.shotId)
+  const result = await requestImage(input, onProgress)
+  if (getAIMode() === 'real') await record()
+  return result
+}
+
+async function requestImage(
   input: ImageGenInput,
   onProgress?: (msg: string) => void
 ): Promise<ImageGenOutput> {

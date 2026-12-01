@@ -1,3 +1,4 @@
+import type { GenerationCost, GenerationEstimate } from "@/services/ai/generationPricing"
 /**
  * 프로젝트 핵심 데이터 타입
  *
@@ -527,6 +528,8 @@ export interface Scene {
 
 /** 전체 프로젝트. */
 export interface Project {
+  generationCosts?: GenerationCost[]
+  pendingGenerationCosts?: Record<string, GenerationEstimate>
   id: ID
   name: string
   defaultNamesLocalized?: true

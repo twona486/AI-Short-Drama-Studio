@@ -1,3 +1,6 @@
+import { useProjectStore } from '@/stores/project'
+import { estimateLtx, type GenerationEstimate } from "./generationPricing"
+import { captureGenerationCost, estimateVideo } from "./generationCosts"
 import { prepareMediaPrompt } from './mediaPrompt'
 import { nearestVideoDuration, videoDurationCapability } from './capabilities/video'
 import { isLtxDesktop, isLtxTask, ltxDesktopResolution, ltxDesktopAudioResolution, ltxDesktopModel, ltxDesktopError, LtxStopRequest, type LtxDesktopOperation, type LtxDesktopReply } from './ltxDesktopOptions'
@@ -41,6 +44,7 @@ import { toDigitalHumanWav } from '@/services/ffmpeg'
 import { normalizeZealmanBaseUrl, zealmanWorkflowById } from './zealman'
 
 export interface VideoGenInput {
+  shotId?: string
   /** 첫 참조는 캐릭터 설정 이미지, 장면 이미지, 스토리 개요판 중 하나다. */
   imageBlob?: Blob
   lipSyncWav?: ArrayBuffer
@@ -121,6 +125,8 @@ export interface VideoGenInput {
 }
 
 export interface VideoGenOutput {
+  generationEstimate?: GenerationEstimate
+  generationRequestId?: string
   blob: Blob
   mimeType: string
   prompt: string
@@ -1390,7 +1396,12 @@ async function realLtxVideo(
     failure
   })
   throwIfAborted(input.signal)
-  return { blob, mimeType: blob.type, prompt, duration }
+  return {
+    blob, mimeType: blob.type, prompt, duration, generationRequestId: `ltx:${acceptedId}`,
+    generationEstimate: input.resumeTaskId
+      ? { service: "LTX", model, usd: null }
+      : estimateLtx(model, input.videoResolution === "1080p" ? "1080p" : "720p", duration)
+  }
 }
 
 async function realLtxDesktopVideo(
@@ -1489,6 +1500,38 @@ async function realLtxDesktopVideo(
 }
 
 export async function generateVideo(
+  input: VideoGenInput,
+  onProgress?: (msg: string) => void
+): Promise<VideoGenOutput> {
+  const estimate = estimateVideo(input)
+  const record = captureGenerationCost(estimate, input.shotId)
+  const store = useProjectStore()
+  const project = store.current
+  let taskId = input.resumeTaskId
+  const result = await requestVideo(estimate.service === 'LTX' ? {
+    ...input,
+    onTaskSubmitted: async (id) => {
+      taskId = id
+      if (project && store.current?.id === project.id && id.startsWith('ltx:')) {
+        const pending = store.current.pendingGenerationCosts ??= {}
+        pending[id] = estimate
+        if (!input.onTaskSubmitted && project.folderPath) await store.save()
+      }
+      await input.onTaskSubmitted?.(id)
+    },
+    onTaskTerminalFailure: async () => {
+      if (taskId && project?.pendingGenerationCosts) {
+        delete project.pendingGenerationCosts[taskId]
+        if (!input.onTaskTerminalFailure && store.current?.id === project.id && project.folderPath) await store.save()
+      }
+      await input.onTaskTerminalFailure?.()
+    }
+  } : input, onProgress)
+  if (getAIMode() === 'real') await record(result.generationEstimate, result.generationRequestId)
+  return result
+}
+
+async function requestVideo(
   input: VideoGenInput,
   onProgress?: (msg: string) => void
 ): Promise<VideoGenOutput> {
