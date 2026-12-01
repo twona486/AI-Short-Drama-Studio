@@ -1,3 +1,4 @@
+import { openingDirection } from "./sceneMaster"
 /**
  * 노드에 표시한 전체 프롬프트를 이미지 또는 영상 생성 API로 전송한다.
  * 입력란에 내용이 있으면 별도의 지침을 덧붙이지 않고 그대로 전송한다.
@@ -318,6 +319,7 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   return { start: startPrompt, end: endPrompt }
 }
 
+
 export function shotFrameSendPrompt(
   shot: Shot,
   project: Project,
@@ -328,7 +330,8 @@ export function shotFrameSendPrompt(
     which === 'start'
       ? shot.startFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).start
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
-  return ensureStyleLock(raw, project)
+  const direction = which === "start" ? openingDirection(shot) : ""
+  return ensureStyleLock([raw, direction].filter(Boolean).join("\n"), project)
 }
 
 function hasStoredPrompt(value: string | undefined): boolean {

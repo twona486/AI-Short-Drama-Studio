@@ -2794,10 +2794,13 @@ function pickBoundScene(
   return scenes.find((item) => shotMentionsScene(shot, item) && !sceneConflictsWithShot(shot, item))
 }
 
-function stampCastNames(prompt: string, chars: Subject[]): string {
+function stampCastNames(prompt: string, chars: Subject[], foreground?: string): string {
   const body = (prompt || '').trim()
   if (!chars.length) return body
-  const line = `Cast: ${chars.map((c) => c.name).join(', ')}. Match stable appearance to each reference. Include only this cast.`
+  const restriction = foreground
+    ? `Show the named foreground partner only as a soft, cropped shoulder or back of head: ${foreground}.`
+    : 'Include only this cast.'
+  const line = `Cast: ${chars.map((c) => c.name).join(', ')}. Match stable appearance to each reference. ${restriction}`
   if (/(?:出场|등장|Cast)\s*[:：]/i.test(body) && chars.every((c) => body.includes(c.name))) return body
   return body ? `${body}\n${line}` : line
 }
@@ -2812,8 +2815,8 @@ function bindCastIntoShots(shots: StoryboardShot[], subjects: Subject[]): Storyb
     return {
       ...shot,
       subjectIds: ids,
-      visualPrompt: stampCastNames(shot.visualPrompt, chars),
-      videoPrompt: stampCastNames(shot.videoPrompt || '', chars)
+      visualPrompt: stampCastNames(shot.visualPrompt, chars, shot.foreground),
+      videoPrompt: stampCastNames(shot.videoPrompt || '', chars, shot.foreground)
     }
   })
 }
