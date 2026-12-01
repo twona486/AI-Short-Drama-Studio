@@ -185,7 +185,9 @@ const nodeTypes = Object.fromEntries(Object.entries(rawNodeTypes).map(([type, re
   }
 }))]))
 
-const { onConnect, onNodeDragStop, onMoveEnd, fitView, screenToFlowCoordinate, getSelectedNodes, removeSelectedNodes } = useVueFlow()
+const { onConnect, onNodeDragStop, onMoveEnd, fitView, screenToFlowCoordinate, getSelectedNodes, removeSelectedNodes, selectionKeyCode } = useVueFlow()
+// Vue Flow accepts key strings in its store, but its component prop validator warns for them.
+selectionKeyCode.value = 'Space'
 
 const ctxMenu = ref<{
   x: number
@@ -595,11 +597,7 @@ onNodeDragStop(({ node }) => {
 
 onMoveEnd((ev) => {
   const vp = ev?.flowTransform
-  if (!project.current?.canvas || !vp) return
-  project.setCanvas({
-    ...project.current.canvas,
-    viewport: { x: vp.x, y: vp.y, zoom: vp.zoom }
-  })
+  if (vp) project.setCanvasViewport({ x: vp.x, y: vp.y, zoom: vp.zoom })
 })
 
 function onNodeClick(ev: { node: Node }) {
@@ -1327,7 +1325,6 @@ function goClassic() {
           :default-viewport="project.current?.canvas?.viewport"
           :min-zoom="0.2"
           :max-zoom="2"
-          selection-key-code="Space"
           :selection-mode="SelectionMode.Partial"
           :pan-activation-key-code="null"
           fit-view-on-init

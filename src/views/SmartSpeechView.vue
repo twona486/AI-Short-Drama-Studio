@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dialogueLanguage } from '@/utils/dialogueLanguage'
 import { t as translate, uiPunctuation } from '@/i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GlassCard from '@/components/common/GlassCard.vue'
 import GradientButton from '@/components/common/GradientButton.vue'
@@ -30,6 +30,7 @@ import {
 } from '@/utils/digitalSpeech'
 import type {
   AspectRatio,
+  Project,
   SpeechWorkflow,
   SpeechWorkflowMode,
   SpeechWorkflowOptions,
@@ -156,6 +157,12 @@ const modes: Array<{
 ]
 
 const currentFlow = computed(() => project.current?.speechWorkflow)
+const liveProgress = shallowRef<{ flow: SpeechWorkflow; message: string }>()
+const displayedProgress = computed(() =>
+  liveProgress.value && liveProgress.value.flow === currentFlow.value
+    ? liveProgress.value.message
+    : currentFlow.value?.progress
+)
 
 watch(
   () => project.current?.id,
@@ -558,6 +565,7 @@ async function buildBaseline() {
   } finally {
     building.value = false
     generationController.value = null
+    liveProgress.value = undefined
   }
 }
 
@@ -565,11 +573,9 @@ function cancelGeneration() {
   generationController.value?.abort()
 }
 
-async function updateFlowProgress(message: string) {
-  const p = project.current
-  if (!p?.speechWorkflow) return
-  p.speechWorkflow = { ...p.speechWorkflow, progress: message, updatedAt: Date.now() }
-  await project.save()
+function updateFlowProgress(p: Project, message: string) {
+  if (project.current !== p || !p.speechWorkflow) return
+  liveProgress.value = { flow: p.speechWorkflow, message }
 }
 
 async function buildDigitalHumanVideo(
@@ -589,7 +595,7 @@ async function buildDigitalHumanVideo(
   const cloned = flow.clonedVoiceId
     ? { voiceId: flow.clonedVoiceId, model: flow.clonedVoiceModel || 'qwen3-tts-vc-2026-01-22' }
     : await (async () => {
-        await updateFlowProgress(translate('smartSpeech.cloningSample'))
+        updateFlowProgress(p, translate('smartSpeech.cloningSample'))
         return cloneVoiceFromSample(sampleBlob, `aicut${p.id.replace(/[^a-z0-9]/gi, '').slice(-8)}`, signal)
       })()
   if (!p.speechWorkflow) throw new Error(translate('smartSpeech.stateLost'))
@@ -601,7 +607,7 @@ async function buildDigitalHumanVideo(
     updatedAt: Date.now()
   }
   await project.save()
-  await updateFlowProgress(translate('smartSpeech.synthesizing', { p0: planned.length }))
+  updateFlowProgress(p, translate('smartSpeech.synthesizing', { p0: planned.length }))
 
   const parts = planned.map((item) => item.text)
   const existingVideos = [...(flow.generatedVideoAssetIds || [])]
@@ -704,7 +710,7 @@ async function buildDigitalHumanVideo(
       if (isComplete(index) && videoId) await measureSpeechWindow(videoId)
     }
     rebuildTimeline()
-    await updateFlowProgress(translate('smartSpeech.restored', { p0: restored, p1: parts.length }))
+    updateFlowProgress(p, translate('smartSpeech.restored', { p0: restored, p1: parts.length }))
   }
 
   for (let index = 0; index < parts.length; index++) {
@@ -721,10 +727,10 @@ async function buildDigitalHumanVideo(
     }
     const shotId = shotIds[index]
     const text = parts[index]
-    await updateFlowProgress(translate('smartSpeech.speaking', { p0: index + 1, p1: parts.length }))
+    updateFlowProgress(p, translate('smartSpeech.speaking', { p0: index + 1, p1: parts.length }))
     const raw = await synthesizeClonedSpeech(text, cloned.voiceId, cloned.model, signal, dialogueLanguage(p.settings.dialogueLanguage))
     const prepared = await toDigitalHumanWav(raw, (message) =>
-      void updateFlowProgress(translate('smartSpeech.segmentProgress', { p0: index + 1, p1: parts.length, p2: message }))
+      updateFlowProgress(p, translate('smartSpeech.segmentProgress', { p0: index + 1, p1: parts.length, p2: message }))
     )
     if (prepared.duration > 15) {
       throw new Error(translate('smartSpeech.audioTooLong', { p0: index + 1, p1: prepared.duration.toFixed(1) }))
@@ -761,7 +767,7 @@ async function buildDigitalHumanVideo(
   const todo = parts.map((_, index) => index).filter((index) => !isComplete(index))
   const parallel = Math.min(DIGITAL_HUMAN_CONCURRENCY, todo.length)
   if (todo.length) {
-    await updateFlowProgress(translate('smartSpeech.submitSync', { p0: parallel, p1: todo.length }))
+    updateFlowProgress(p, translate('smartSpeech.submitSync', { p0: parallel, p1: todo.length }))
   }
 
   const running = new Set<number>()
@@ -825,7 +831,7 @@ async function buildDigitalHumanVideo(
             }
           },
           (message) =>
-            void updateFlowProgress(
+            updateFlowProgress(p,
               translate('smartSpeech.parallelProgress', { p0: videoIds.filter(Boolean).length, p1: parts.length, p2: running.size, p3: index + 1, p4: message })
             )
         )
@@ -1119,7 +1125,7 @@ onBeforeUnmount(() => {
         <div>
           <span class="kicker">{{ $t('smartSpeech.workspace') }}</span>
           <h1>{{ project.current?.name }}</h1>
-          <p>{{ currentFlow?.progress || $t('smartSpeech.assetsQueued') }}</p>
+          <p>{{ displayedProgress || $t('smartSpeech.assetsQueued') }}</p>
           <p v-if="currentFlow?.error" class="work-error">{{ currentFlow.error }}</p>
         </div>
         <div class="workspace-actions">
