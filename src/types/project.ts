@@ -516,6 +516,8 @@ export interface Scene {
   /** 4컷 배경 기준 이미지. */
   plateAssetId?: ID
   reversePlateAssetId?: ID
+  /** 역방향에서 보이는 고정 기준물과 공간 배치. */
+  reverseView?: string
   /** 이 장면의 샷을 편집할 때 사용하는 와이드 마스터 프레임. */
   masterFrameAssetId?: ID
   /** 사용자가 이 장면의 시작 프레임에 마스터를 사용하도록 설정했는지 여부. */

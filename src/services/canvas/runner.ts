@@ -537,12 +537,13 @@ async function renderScenePlate(scn: Scene, onProgress: ((msg: string) => void) 
   if (reverse && !forward) throw new Error(translate("nodeInspector.sceneMasterUnreadable"))
   if (forward) {
     extras.blobs.unshift(forward)
-    extras.labels.unshift('forward view of this location; preserve layout and light, change viewing direction')
+    extras.labels.unshift('forward view for material, architecture and lighting only; replace the camera direction and composition')
   }
   const prompt = reverse ? [
-    `Create one unoccupied location reference of ${latest.name} looking in the opposite direction from the wide view in Image 1, as seen by the reverse shot on the same side of a dialogue axis.`,
-    [latest.description, latest.lighting].filter(Boolean).join('. '),
-    'Retain the architecture, floor, materials, time and lighting. Show what is behind the forward camera, with a different background landmark and vanishing point. Do not mirror the reference or repeat its main anchor. No people, temporary story props or panels.'
+    `Create one unoccupied location reference of ${latest.name} from the reverse dialogue angle.`,
+    latest.reverseView?.trim() || 'Look obliquely across the location toward its opposite boundary. Frame an edge of the space in foreground and reveal a different background landmark across it, with a new vanishing point.',
+    latest.lighting && `Match the time and lighting: ${latest.lighting}.`,
+    'Rebuild the background from the new camera position. Image 1 provides the look and materials only. Leave its main landmark and centered perspective out of the new composition. Output one continuous empty view.'
   ].join(' ') : sceneSendPrompt(latest, project.current)
   if (!reverse && !latest.platePrompt?.trim()) {
     project.updateScene(latest.id, { platePrompt: prompt })
@@ -2562,6 +2563,7 @@ function mergeSceneAssets(next: Scene[], prev: Scene[]): Scene[] {
     id: old.id,
     plateAssetId: old.plateAssetId,
     reversePlateAssetId: old.reversePlateAssetId,
+    reverseView: old.reverseView ?? fresh.reverseView,
     plateHistoryIds: old.plateHistoryIds,
     propSheetAssetId: old.propSheetAssetId,
     propSheetHistoryIds: old.propSheetHistoryIds,

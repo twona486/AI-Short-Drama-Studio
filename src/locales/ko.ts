@@ -1480,6 +1480,10 @@ export default {
     "transcodeFailed": "자른 이미지를 변환하지 못했습니다."
   },
   "nodeInspector": {
+    "reverseView": "역방향에서 보이는 배경",
+    "reverseViewHint": "카메라가 반대 방향을 볼 때 보이는 장소와 고정된 기준물을 적어 주세요.",
+    "reversePlateGenerating": "역방향 배경을 만드는 중이에요…",
+    "reversePlateDraw": "역방향 배경 만들기",
     "reverseScenePlate": "역방향 장면 기준 이미지",
     "actualImagePrompt": "이미지 생성 요청 프롬프트",
     "actualVideoPrompt": "영상 생성 요청 프롬프트",

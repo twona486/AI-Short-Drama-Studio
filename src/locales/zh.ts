@@ -1210,6 +1210,10 @@ export default {
     "transcodeFailed": "裁剪转码失败"
   },
   "nodeInspector": {
+    "reverseView": "反向视角的背景",
+    "reverseViewHint": "请描述相机朝反方向时看到的空间与固定地标。",
+    "reversePlateGenerating": "正在生成反向背景…",
+    "reversePlateDraw": "生成反向背景",
     "reverseScenePlate": "反向场景参考图",
     "actualImagePrompt": "实际出图提示词",
     "actualVideoPrompt": "实际出视频提示词",

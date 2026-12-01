@@ -1681,11 +1681,15 @@ ${productNote}
 Write one voicePrompt in English for every person, covering age and gender, timbre (raspy, bright, slow, nasal, or similar), speed and intensity, emotional tone, and an appropriate accent or speaking habit. Use one consistent voice in the entire film. For animal and other, use an empty string.
 Output JSON only: {"subjects":[{"name":"Short name","kind":"person|animal|other","description":"Stable physical identity and default wardrobe only, excluding location and temporary states","role":"Identity, dramatic function, and aliases","stateVariants":"Changes in this episode, or none","voicePrompt":"English vocal qualities and delivery, empty for non-person subjects","fromReference":false}]}. Before returning, verify a record for every ###, separate people who speak, act, or are seen, and a voicePrompt for every person.`
 
+    const reverseViewRule = input.cutProfile?.strategy === 'coverage'
+      ? 'For each dialogue location, give a reverseView that names specific background landmarks visible looking back or across the same space from the opposite dialogue angle. The reverse view must have a different main landmark and perspective from the forward view.'
+      : ''
+    const reverseViewField = reverseViewRule ? ',"reverseView":"Viewpoint and landmarks visible in the opposite camera direction"' : ''
     const sceneSystem = `Extract only physical filming locations used in this episode. First use the script's environment and locations section, then explicit interior or exterior scene headings, then details in the body. Mark an unspecified interior or exterior as pending confirmation. Do not treat an event title as a place. Deduplicate locations and use a short location name, not a scene number.
 Describe unoccupied space, ground, architecture, weather, light and period objects supported by the script. Keep people, plot, action and dialogue out of the description, anchors and lighting. Mark unknown materials, furnishings or day/night state for confirmation. Use an actual fixed object or structure as the main anchor, or mark it pending. Write user-facing descriptions in natural Korean.
 ${productNote}
-${stylePriority}
-Return JSON only: {"aesthetic":"Overall tone of the film","h3Aesthetic":"English production aesthetic with concrete lighting, material, color and camera qualities","styleBrief":"Conflict and visual hook for this episode","colorPalette":"Visible colors","lightingNote":"Time and light source","scenes":[{"name":"Short location name","description":"At least 80 characters about the unoccupied space, ground, architecture, weather, movement, and lighting","mainAnchor":"Primary visual anchor","anchors":"Wide view; main anchor; ground and blocking area; light source or secondary anchor","lighting":"Time and light source"}]}
+${stylePriority}${reverseViewRule ? `\n${reverseViewRule}` : ''}
+Return JSON only: {"aesthetic":"Overall tone of the film","h3Aesthetic":"English production aesthetic with concrete lighting, material, color and camera qualities","styleBrief":"Conflict and visual hook for this episode","colorPalette":"Visible colors","lightingNote":"Time and light source","scenes":[{"name":"Short location name","description":"At least 80 characters about the unoccupied space, ground, architecture, weather, movement, and lighting","mainAnchor":"Primary visual anchor","anchors":"Wide view; main anchor; ground and blocking area; light source or secondary anchor","lighting":"Time and light source"${reverseViewField}]}
 Return a top-level object with a nonempty scenes array. Do not nest inside data or result or write scenes as an object.`
 
 
@@ -2915,7 +2919,8 @@ export function normalizeStoryboard(
     description: String(s?.description || '').trim(),
     mainAnchor: optStr(s?.mainAnchor),
     anchors: optStr(s?.anchors),
-    lighting: optStr(s?.lighting)
+    lighting: optStr(s?.lighting),
+    ...(optStr(s?.reverseView) ? { reverseView: optStr(s.reverseView) } : {})
   }))
 
   if (subjects.length === 0) {
