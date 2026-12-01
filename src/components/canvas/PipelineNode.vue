@@ -22,6 +22,7 @@ import { videoRequiresStoryboard } from '@/utils/storyboardGate'
 import { inspectCanvasNode, selectCanvasNode } from '@/services/canvas/canvasBridge'
 import { openLightbox } from '@/composables/useLightbox'
 import ShotRefStrip from '@/components/canvas/ShotRefStrip.vue'
+import ShotCandidateCompare from '@/components/canvas/ShotCandidateCompare.vue'
 import NodeBusyOverlay from '@/components/canvas/NodeBusyOverlay.vue'
 import AssetPicker from '@/components/common/AssetPicker.vue'
 import SentMediaPrompts from './SentMediaPrompts.vue'
@@ -80,6 +81,7 @@ const playbackDuration = ref(0)
 const { toolbar, moreOpen } = useCanvasToolbarMenu()
 const panelOpen = ref(false)
 const pickerOpen = ref(false)
+const compareOpen = ref(false)
 const toolBusy = ref('')
 const optimizingPrompt = ref(false)
 const cropOn = ref(false)
@@ -1088,6 +1090,12 @@ const cropStyle = computed(() => ({
             >
               {{ $t('common.addToPublicLibrary') }}
             </button>
+            <button
+              v-if="shot && (type === 'shotImage' || type === 'shotVideo') && (hasAsset || (type === 'shotImage' ? shot.imageHistoryIds?.length : shot.videoHistoryIds?.length))"
+              type="button"
+              class="compare-menu-item"
+              @click="compareOpen = true; moreOpen = false"
+            >{{ $t('shotCandidates.title') }}</button>
             <button type="button" @click="openDetail(); moreOpen = false">{{ $t('pipelineNode.details') }}</button>
           </div>
         </div>
@@ -1392,6 +1400,14 @@ const cropStyle = computed(() => ({
 
     <Handle id="out" type="source" :position="Position.Right" class="hndl" />
 
+    <Teleport v-if="compareOpen && shot && (type === 'shotImage' || type === 'shotVideo')" to="body">
+      <ShotCandidateCompare
+        :node-id="id"
+        :shot="shot"
+        :kind="type === 'shotImage' ? 'image' : 'video'"
+        @close="compareOpen = false"
+      />
+    </Teleport>
     <AssetPicker
       :open="pickerOpen"
       kind="image"

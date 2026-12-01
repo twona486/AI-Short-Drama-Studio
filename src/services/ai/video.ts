@@ -1,3 +1,4 @@
+import type { MediaGeneration } from '@/types/asset'
 import { prepareMediaPrompt } from './mediaPrompt'
 import { nearestVideoDuration, videoDurationCapability } from './capabilities/video'
 import { isLtxDesktop, isLtxTask, ltxDesktopResolution, ltxDesktopAudioResolution, ltxDesktopModel, ltxDesktopError, LtxStopRequest, type LtxDesktopOperation, type LtxDesktopReply } from './ltxDesktopOptions'
@@ -116,7 +117,8 @@ export interface VideoGenInput {
   /** 기존 원격 작업 ID가 있으면 제출을 건너뛰고 조회를 재개한다. */
   resumeTaskId?: string
   /** 제출 즉시 task_id를 전달한다. 호출자는 재개를 위해 저장한다. */
-  onTaskSubmitted?: (taskId: string) => void | Promise<void>
+  resumedGeneration?: MediaGeneration
+  onTaskSubmitted?: (taskId: string, generation: MediaGeneration | undefined) => void | Promise<void>
   onTaskTerminalFailure?: () => void | Promise<void>
 }
 
@@ -125,6 +127,17 @@ export interface VideoGenOutput {
   mimeType: string
   prompt: string
   duration: number
+  generation?: MediaGeneration
+}
+
+function videoGeneration(
+  input: VideoGenInput,
+  prompt: string,
+  model: string,
+  connection?: string
+): MediaGeneration | undefined {
+  if (input.resumeTaskId?.trim()) return input.resumedGeneration
+  return { prompt, model, connection, generatedAt: Date.now() }
 }
 
 const log = (msg: string) =>
@@ -662,6 +675,7 @@ async function realWorkflowVideo(
     ? (input.prompt || input.voiceover || 'Digital human narration').trim()
     : await prepareVideoPrompt(input, buildPrompt(input), 10000)
 
+  const generation = videoGeneration(input, finalPrompt, workflowId, cfg.name || cfg.provider || 'AutoDL')
   const resolution = autodlResolution(input)
   let audioDuration = Math.max(5, Math.min(15, targetDuration))
   let body: Record<string, string | number>
@@ -752,7 +766,7 @@ async function realWorkflowVideo(
     if (!taskId) {
       throw new Error(`[video] 제출 응답에 task_id가 없습니다.\n원본 응답 ${submitText.slice(0, 400)}`)
     }
-    await input.onTaskSubmitted?.(taskId)
+    await input.onTaskSubmitted?.(taskId, generation)
     onProgress?.(`작업 제출 완료 (${taskId})`)
     log(`✓ 작업 제출 완료: ${taskId}`)
   }
@@ -815,7 +829,7 @@ async function realWorkflowVideo(
     if (picked) {
       log(`✓ 영상 주소 확인 (${phase || 'no-status'}): ${picked.url}`)
       onProgress?.('영상을 다운로드하는 중…')
-      return await downloadGeneratedVideo(picked.url, input.signal, finalPrompt, targetDuration, onProgress)
+      return { ...await downloadGeneratedVideo(picked.url, input.signal, finalPrompt, targetDuration, onProgress), generation }
     }
     if (phase === 'queued') {
       successEmptySince = 0
@@ -885,6 +899,7 @@ async function realWanVideo(
   const prompt = await prepareVideoPrompt(input, input.prompt.trim(), 20000)
   if (!prompt) throw new Error('[video] 먼저 프롬프트를 작성해 주세요.')
 
+  const generation = videoGeneration({ ...input, resumeTaskId: undefined }, prompt, WAN_PRIME_MODEL, 'DashScope')
   const wanChoices = videoResolutionChoices({ model: 'wan-prime' })
   const wanTier = pickDocVideoResolution(input.videoResolution, wanChoices) || '720p'
   const wanQuality = videoResolutionApiValue(wanTier)
@@ -984,7 +999,7 @@ async function realWanVideo(
     }
     if (videoUrl) {
       log(`✓ Wan 영상 주소 확인  ${videoUrl}`)
-      return await downloadGeneratedVideo(videoUrl, input.signal, prompt, targetDuration, onProgress)
+      return { ...await downloadGeneratedVideo(videoUrl, input.signal, prompt, targetDuration, onProgress), generation }
     }
     if (status === 'PENDING') {
       onProgress?.(`대기 중… ${elapsed}s`)
@@ -1094,6 +1109,7 @@ async function realApimartVideo(
   }
   const prompt = await prepareVideoPrompt(input, input.prompt.trim())
   if (!prompt) throw new Error('[video] 영상 설명을 입력해 주세요.')
+  const generation = videoGeneration(input, prompt, cfg.workflowId, cfg.name || 'APIMart')
   const images: Blob[] = []
   if (input.imageBlob) images.push(input.imageBlob)
   for (const blob of input.referenceImages || []) images.push(blob)
@@ -1115,10 +1131,10 @@ async function realApimartVideo(
     images,
     signal: input.signal,
     onProgress,
-    onTaskSubmitted: input.onTaskSubmitted,
+    onTaskSubmitted: (id) => input.onTaskSubmitted?.(id, generation),
     resumeTaskId: input.resumeTaskId
   })
-  return { blob, mimeType, prompt, duration }
+  return { blob, mimeType, prompt, duration, generation }
 }
 
 async function realHttpCustomVideo(
@@ -1132,6 +1148,7 @@ async function realHttpCustomVideo(
     throw new Error('[video] APIMart 영상 연결의 워크플로 ID에 MiniMax-H3 같은 모델 이름을 입력해 주세요.')
   }
   const prompt = await prepareVideoPrompt(input, buildPrompt(input))
+  const generation = videoGeneration({ ...input, resumeTaskId: undefined }, prompt, modelName, cfg.name || cfg.provider)
   const resolutionChoices = videoResolutionChoices({
     model: input.videoModel,
     profile: { name: cfg.name, workflowId: cfg.workflowId, options: cfg.options }
@@ -1167,7 +1184,7 @@ async function realHttpCustomVideo(
     kind: 'video',
     onProgress
   })
-  return { blob, mimeType, prompt, duration: input.duration }
+  return { blob, mimeType, prompt, duration: input.duration, generation }
 }
 
 async function realZealmanVideo(
@@ -1199,6 +1216,7 @@ async function realZealmanVideo(
   const images: string[] = []
   for (const blob of blobs) images.push(await blobToVideoImageDataUrl(blob))
   const prompt = await prepareVideoPrompt(input, buildPrompt(input), 10000)
+  const generation = videoGeneration(input, prompt, workflow.id, cfg.name || 'Zealman')
   const duration = Math.max(1, Math.min(workflow.maxDuration, Math.round(input.duration) || 5))
   const width = Math.max(256, Math.round(input.width) || 864)
   const height = Math.max(256, Math.round(input.height) || 480)
@@ -1244,7 +1262,7 @@ async function realZealmanVideo(
     if (data?.success === false) throw new Error(`[video] Zealman 작업 제출에 실패했습니다. ${data?.error || text.slice(0, 800)}`)
     promptId = String(data?.prompt_id || '').trim()
     if (!promptId) throw new Error('[video] Zealman 응답에 prompt_id가 없습니다.')
-    await input.onTaskSubmitted?.(promptId)
+    await input.onTaskSubmitted?.(promptId, generation)
   }
 
   const deadline = Date.now() + 30 * 60 * 1000
@@ -1269,7 +1287,7 @@ async function realZealmanVideo(
       onProgress?.('Zealman이 생성한 영상을 다운로드하는 중…')
       const { blob: rawBlob, mime: mimeHint } = await fetchVideoBytes(videoUrl, input.signal)
       const blob = await assertVideoBlob(rawBlob, mimeHint)
-      return { blob, mimeType: blob.type || 'video/mp4', prompt, duration }
+      return { blob, mimeType: blob.type || 'video/mp4', prompt, duration, generation }
     }
     await abortableDelay(1500, input.signal)
   }
@@ -1295,6 +1313,7 @@ async function realComfyNativeVideo(
       '[video] 자체 호스팅 ComfyUI 연결의 adapter.workflowTemplate에 ComfyUI의 Save (API Format)으로 내보낸 JSON을 붙여 넣으세요. 연결 도우미로 시작 프레임과 프롬프트에 해당하는 노드를 매핑하세요. AutoDL 클라우드에는 comfyui-workflow 어댑터를 사용하세요.'
     )
   }
+  const generation = videoGeneration(input, prompt, cfg.workflowId, cfg.name || 'ComfyUI')
   const { blob, mimeType } = await comfyPromptGenerate({
     baseUrl: cfg.baseUrl,
     apiKey: cfg.apiKey,
@@ -1311,9 +1330,9 @@ async function realComfyNativeVideo(
     kind: 'video',
     onProgress,
     resumeTaskId: input.resumeTaskId,
-    onTaskSubmitted: input.onTaskSubmitted
+    onTaskSubmitted: (id) => input.onTaskSubmitted?.(id, generation)
   })
-  return { blob, mimeType, prompt, duration: input.duration }
+  return { blob, mimeType, prompt, duration: input.duration, generation }
 }
 
 async function ltxImageUri(blob: Blob) {
@@ -1337,6 +1356,7 @@ async function realLtxVideo(
   const model = LTX_MODELS.includes(cfg.workflowId) ? cfg.workflowId : LTX_DEFAULT_MODEL
   const duration = ltxDuration(input.duration, model, input.videoResolution)
   let prompt = input.prompt.trim()
+  let generation = input.resumedGeneration
   const progress = (status: string) => onProgress?.(translate(`ltx.${status}`))
   const failure = async (reply: LtxReply): Promise<never> => {
     if (reply.kind === 'failed' || (reply.kind === 'http' && reply.status === 404)) {
@@ -1352,6 +1372,7 @@ async function realLtxVideo(
     if (input.audioSync) return error('audioSync')
     if (!input.imageBlob) return error('missingFrame')
     prompt = await prepareMediaPrompt('video', prompt, input.signal)
+    generation = videoGeneration(input, prompt, model, cfg.name || 'LTX')
     if (!prompt || [...prompt].length > 5000) return error('prompt')
     if (input.aspectRatio && input.aspectRatio !== '16:9' && input.aspectRatio !== '9:16') return error('aspect')
     const body = ltxRequestBody({
@@ -1373,7 +1394,7 @@ async function realLtxVideo(
     }
     jobId = submitted.id
     // Save accepted jobs even when the user stopped waiting during submission.
-    await input.onTaskSubmitted?.(`ltx:${jobId}`)
+    await input.onTaskSubmitted?.(`ltx:${jobId}`, generation)
   }
   const acceptedId = jobId
   progress('pending')
@@ -1390,7 +1411,7 @@ async function realLtxVideo(
     failure
   })
   throwIfAborted(input.signal)
-  return { blob, mimeType: blob.type, prompt, duration }
+  return { blob, mimeType: blob.type, prompt, duration, generation }
 }
 
 async function realLtxDesktopVideo(
@@ -1410,6 +1431,7 @@ async function realLtxDesktopVideo(
     throw new Error(translate(ltxDesktopError(reply)))
   }
   let prompt = input.prompt.trim()
+  let generation = input.resumedGeneration
   const model = ltxDesktopModel(cfg.workflowId)
   const resolution = input.lipSyncWav ? ltxDesktopAudioResolution(input.videoResolution) : ltxDesktopResolution(input.videoResolution)
   const duration = ltxDuration(input.duration, model, resolution)
@@ -1423,6 +1445,7 @@ async function realLtxDesktopVideo(
         throw new Error(translate('ltx.aspect'))
       }
       prompt = await prepareMediaPrompt('video', prompt, input.signal, input.lipSyncWav ? 5000 : undefined, Boolean(input.lipSyncWav))
+      generation = videoGeneration(input, prompt, model, cfg.name || 'LTX Desktop')
       const first = await ltxImageUri(input.imageBlob)
       const last = input.lastFrameBlob ? await ltxImageUri(input.lastFrameBlob) : undefined
       throwIfAborted(input.signal)
@@ -1434,7 +1457,7 @@ async function realLtxDesktopVideo(
         : { ...fields, kind: 'submit', last, duration }, input.signal)
       if (reply.kind !== 'submitted') return fail(reply)
       id = reply.id
-      await input.onTaskSubmitted?.(`ltx-desktop:${id}`)
+      await input.onTaskSubmitted?.(`ltx-desktop:${id}`, generation)
     }
 
     const jobId = id
@@ -1469,7 +1492,7 @@ async function realLtxDesktopVideo(
           }
           if (download.kind !== 'video') return fail(download)
           const blob = await assertVideoBlob(await consumeProviderFile(download.path, input.signal))
-          return { kind: 'done', value: { blob, mimeType: blob.type, prompt, duration } }
+          return { kind: 'done', value: { blob, mimeType: blob.type, prompt, duration, generation } }
         }
         if (reply.kind === 'failed' || (reply.kind === 'http' && reply.status === 404)) {
           await input.onTaskTerminalFailure?.()

@@ -372,6 +372,7 @@ async function generateOne(shot: Shot, prepareCast = true) {
     const asset = await assets.add(result.blob, 'image', 'ai-generated', {
       filename: `shot_${shot.index + 1}_${Date.now().toString(36)}`,
       prompt,
+      generation: result.generation,
       projectId: project.current.id,
       shotId: shot.id
     })

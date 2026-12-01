@@ -475,6 +475,7 @@ test('gRPC 인증, 모델 목록, 참조 크기, 진행 단계, 대기열, 제�
   const flatbuffer = new ByteBuffer(sent.get(7)[0])
   const root = flatbuffer.readInt32(0)
   const field = (id) => root + flatbuffer.__offset(root, 4 + 2 * id)
+  assert.equal(result.seed, field(3) === root ? 0 : flatbuffer.readUint32(field(3)))
   assert.equal(flatbuffer.readUint32(field(4)), 30)
   assert.equal(flatbuffer.readFloat32(field(5)), 4)
   assert.equal(flatbuffer.readInt8(field(8)), 17)

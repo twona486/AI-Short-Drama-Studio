@@ -12,6 +12,14 @@ import type { ID } from './project'
 
 export type AssetKind = 'image' | 'video' | 'audio'
 
+export interface MediaGeneration {
+  prompt?: string
+  model?: string
+  connection?: string
+  seed?: number
+  generatedAt?: number
+}
+
 export interface AssetBase {
   id: ID
   kind: AssetKind
@@ -26,6 +34,7 @@ export interface AssetBase {
   source: 'ai-generated' | 'uploaded' | 'extracted'
   /** AI로 생성할 때 사용한 프롬프트. */
   prompt?: string
+  generation?: MediaGeneration
   /** 리소스 라이브러리의 필터에 사용하는 소속 프로젝트. */
   projectId?: ID
   /** 생성 시 연결된 샷. */

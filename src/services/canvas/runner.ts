@@ -722,6 +722,7 @@ export async function generateShotImage(shot: Shot, onProgress?: (msg: string) =
   const asset = await assets.add(result.blob, 'image', 'ai-generated', {
     filename: `shot_${shot.index + 1}_${Date.now().toString(36)}`,
     prompt,
+    generation: result.generation,
     projectId: project.current.id,
     shotId: shot.id
   })
@@ -1208,8 +1209,9 @@ async function regenerateDigitalHumanShot(
       videoProfileId: shot.videoProfileId,
       signal,
       resumeTaskId: shot.videoTaskId,
-      onTaskSubmitted: async (taskId) => {
-        project.updateShot(shot.id, { videoTaskId: taskId })
+      resumedGeneration: shot.candidateVideoTask?.id === shot.videoTaskId ? shot.candidateVideoTask?.generation : undefined,
+      onTaskSubmitted: async (taskId, generation) => {
+        project.updateShot(shot.id, { videoTaskId: taskId, candidateVideoTask: generation ? { id: taskId, generation } : undefined })
         await project.save()
       }
     },
@@ -1221,11 +1223,12 @@ async function regenerateDigitalHumanShot(
   const asset = await assets.add(result.blob, 'video', 'ai-generated', {
     filename: `digital_human_${shot.index + 1}_${Date.now().toString(36)}.mp4`,
     prompt: result.prompt,
+    generation: result.generation,
     projectId: p.id,
     shotId: shot.id
   })
   project.assignShotVideo(shot.id, asset.id)
-  project.updateShot(shot.id, { videoTaskId: undefined })
+  project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined })
   const generatedIds = [...(flow.generatedVideoAssetIds || [])]
   generatedIds[shot.index] = asset.id
   p.speechWorkflow = {
@@ -1645,10 +1648,12 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       generateAudio: shotVideoAudio(shot.id, profileId),
       signal,
       resumeTaskId,
-      onTaskSubmitted: async (videoTaskId) => {
+      resumedGeneration: shot.candidateVideoTask?.id === resumeTaskId ? shot.candidateVideoTask?.generation : undefined,
+      onTaskSubmitted: async (videoTaskId, generation) => {
         if (project.current?.id !== p.id) return
         project.updateShot(shot.id, {
           videoTaskId, videoProfileId: profile?.id,
+          candidateVideoTask: generation ? { id: videoTaskId, generation } : undefined,
           lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration } : undefined
         })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId, videoProfileId: profile?.id })
@@ -1656,7 +1661,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       },
       onTaskTerminalFailure: async () => {
         if (project.current?.id !== p.id) return
-        project.updateShot(shot.id, { videoTaskId: undefined, lipSyncTask: undefined })
+        project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
         await project.save()
       }
@@ -1667,12 +1672,13 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     const asset = await assets.add(result.blob, 'video', 'ai-generated', {
       filename: `video_${shot.index + 1}_${Date.now().toString(36)}.mp4`,
       prompt: result.prompt,
+      generation: result.generation,
       projectId: p.id,
       shotId: shot.id
     })
     if (project.current?.id === p.id) {
       project.assignShotVideo(shot.id, asset.id, lipSyncDuration)
-      project.updateShot(shot.id, { videoTaskId: undefined, lipSyncTask: undefined })
+      project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
       if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
       await project.save()
     }
@@ -1798,8 +1804,9 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
           mode: 'I2VA',
           signal,
           resumeTaskId: shot.videoTaskId,
-          onTaskSubmitted: async (taskId) => {
-            project.updateShot(shot.id, { videoTaskId: taskId })
+          resumedGeneration: shot.candidateVideoTask?.id === shot.videoTaskId ? shot.candidateVideoTask?.generation : undefined,
+          onTaskSubmitted: async (taskId, generation) => {
+            project.updateShot(shot.id, { videoTaskId: taskId, candidateVideoTask: generation ? { id: taskId, generation } : undefined })
             await project.save()
           }
         },
@@ -1811,11 +1818,12 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const asset = await assets.add(result.blob, 'video', 'ai-generated', {
         filename: `video_${shot.index + 1}_${Date.now().toString(36)}`,
         prompt: result.prompt,
+        generation: result.generation,
         projectId: project.current.id,
         shotId: shot.id
       })
       project.assignShotVideo(shot.id, asset.id)
-      project.updateShot(shot.id, { videoTaskId: undefined })
+      project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined })
       await project.save()
       if (chainFl2va) await chainLastFrameToNextShot(shot, asset.id, onProgress)
       return asset
@@ -1965,8 +1973,9 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       mode: h3Mode,
       signal,
       resumeTaskId: shot.videoTaskId,
-      onTaskSubmitted: async (taskId) => {
-        project.updateShot(shot.id, { videoTaskId: taskId })
+      resumedGeneration: shot.candidateVideoTask?.id === shot.videoTaskId ? shot.candidateVideoTask?.generation : undefined,
+      onTaskSubmitted: async (taskId, generation) => {
+        project.updateShot(shot.id, { videoTaskId: taskId, candidateVideoTask: generation ? { id: taskId, generation } : undefined })
         await project.save()
       }
     },
@@ -1978,11 +1987,12 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
   const asset = await assets.add(result.blob, 'video', 'ai-generated', {
     filename: `video_${shot.index + 1}_${Date.now().toString(36)}`,
     prompt: result.prompt,
+    generation: result.generation,
     projectId: project.current.id,
     shotId: shot.id
   })
   project.assignShotVideo(shot.id, asset.id)
-  project.updateShot(shot.id, { videoTaskId: undefined })
+  project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined })
   await project.save()
   return asset
 }
@@ -2600,6 +2610,7 @@ function mergeShotAssets(next: Shot[], prev: Shot[]): Shot[] {
       audioAssetId: old.audioAssetId,
       imageHistoryIds: old.imageHistoryIds,
       videoHistoryIds: old.videoHistoryIds,
+      candidateReviews: old.candidateReviews,
       audioHistoryIds: old.audioHistoryIds,
       referenceAssetIds: old.referenceAssetIds,
       captionOverride: old.captionOverride,

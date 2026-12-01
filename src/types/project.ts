@@ -1,3 +1,4 @@
+import type { MediaGeneration } from './asset'
 /**
  * 프로젝트 핵심 데이터 타입
  *
@@ -139,12 +140,14 @@ export interface Shot {
   videoProfileId?: string
   /** AutoDL 또는 완샹에서 미완료 다운로드의 작업 ID. 재시도 시 재제출 전에 결과를 조회한다. */
   videoTaskId?: string
+  candidateVideoTask?: { id: string; generation: MediaGeneration }
   /** 내레이션 TTS 오디오. */
   audioAssetId?: ID
   /** 현재 이미지를 제외한 이전 생성 이미지. 리소스 라이브러리에서 재사용할 수 있다. */
   imageHistoryIds?: ID[]
   /** 현재 영상을 제외한 이전 생성 영상. */
   videoHistoryIds?: ID[]
+  candidateReviews?: Record<ID, { rating?: number; note?: string }>
   /** 이전에 생성한 내레이션. */
   audioHistoryIds?: ID[]
   /**
@@ -236,7 +239,7 @@ export interface SpeechWorkflow {
   activeVideoTaskId?: string
   activeVideoTaskSegmentIndex?: number
   /** 동시에 제출 중인 작업. 구간 인덱스로 조회를 재개한다. */
-  activeVideoTasks?: Array<{ index: number; taskId: string }>
+  activeVideoTasks?: Array<{ index: number; taskId: string; generation?: MediaGeneration }>
   videoAssetIds: ID[]
   referenceAssetIds: ID[]
   options: SpeechWorkflowOptions
