@@ -949,6 +949,7 @@ async function renderShotFrame(
         width: size.width,
         height: size.height,
         aspectRatio,
+        castNames: subjectsForShot(shot, project.current).map(subject => subject.name),
         resolution: docImageResolution(findCanvasNode((node) => node.type === 'shotFrames' && node.data.shotId === shot.id)),
         referenceImages: blobs.length ? blobs : undefined,
         referenceLabels: labels.length ? labels : undefined,
@@ -1783,6 +1784,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     if (!resuming && !lipSyncWav && ltxShotSpeechTooFast(shot, duration)) onProgress?.(translate('ltx.speechTooFast', { seconds: duration }))
     const result = await generateVideo({
       shotId: shot.id,
+      castNames: subjectsForShot(shot, p).map(subject => subject.name),
       prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
       lipSyncWav,
       imageBlob: first,
