@@ -66,7 +66,11 @@ export function shotLipSyncDuration(shot?: Shot, assetId = shot?.videoAssetId): 
 export function shotPlaybackDuration(shot: Shot): number {
   const speech = shotLipSyncDuration(shot)
   const playback = shot.videoAssetId ? shot.lipSyncVideoPlayback?.[shot.videoAssetId] : undefined
-  return playback ?? (speech === undefined ? shot.duration : Math.max(2, speech))
+  if (speech === undefined) return shot.duration
+  if (playback === undefined) return Math.max(2, speech)
+  const lead = shot.lipSyncSpeechStarts?.[shot.videoAssetId ?? ''] ?? 0
+  // Use the speaking portion and its immediate reaction, within the generated media.
+  return Math.min(playback, Math.max(3.2, Math.ceil((lead + speech + 1) * 30 - 1e-6) / 30))
 }
 
 export function isLipSyncShot(shot: Shot): boolean {

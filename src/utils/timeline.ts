@@ -99,11 +99,12 @@ export function buildTimelineFromShots(project: Project): TimelineClip[] {
   return clips
 }
 
-export function restoreMinimumLipSyncClips(project: Project): TimelineClip[] {
+export function restoreAutomaticLipSyncClips(project: Project): TimelineClip[] {
   let cursor = 0
   for (const clip of project.timeline) {
     if (clip.id !== 'tc_' + clip.shotId || clip.assetId || clip.sourceIn ||
-        (clip.speed ?? 1) !== 1 || Math.abs(clip.startTime - cursor) > 0.001) {
+        (clip.speed ?? 1) !== 1 || clip.transitionIn !== 'none' || clip.transitionDuration ||
+        Math.abs(clip.startTime - cursor) > 0.001) {
       return project.timeline
     }
     cursor += clip.duration
@@ -111,9 +112,10 @@ export function restoreMinimumLipSyncClips(project: Project): TimelineClip[] {
   cursor = 0
   return project.timeline.map((clip) => {
     const speech = clipLipSyncDuration(project, clip)
-    const duration = speech !== undefined && Math.abs(clip.duration - speech) < 0.001
-      ? Math.max(2, clip.duration)
-      : clip.duration
+    const shot = project.shots.find(item => item.id === clip.shotId)
+    const playback = shot?.lipSyncVideoPlayback?.[shot.videoAssetId ?? '']
+    const followsSource = speech !== undefined && Math.abs(clip.duration - (playback ?? speech)) < 0.001
+    const duration = shot && followsSource ? shotPlaybackDuration(shot) : clip.duration
     const restored = { ...clip, startTime: cursor, duration }
     cursor += duration
     return restored

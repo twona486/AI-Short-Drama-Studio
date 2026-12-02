@@ -481,9 +481,9 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(requests.filter(({ kind }) => kind === 'submit').length, 0)
   assert.doesNotMatch(submitted[0].params.prompt, /[가-힣\n]/)
   assert.deepEqual(persisted, [{ id: 'ltx-desktop:lip-job', duration: 2.3, playback: 5, start: 0.8 }, { id: undefined, duration: undefined, playback: undefined, start: undefined }])
-  assert.equal(shotPlaybackDuration(project.current.shots[0]), 5)
+  assert.equal(shotPlaybackDuration(project.current.shots[0]), 4.1)
   assert.equal(project.current.shots[0].duration, 6)
-  assert.equal(project.current.timeline[0].duration, 5)
+  assert.equal(project.current.timeline[0].duration, 4.1)
   assert.match(project.current.captionSrt, /00:00:00,800 --> 00:00:03,100/)
   assert.deepEqual(clipAudioSelection(project.current, { ...project.current.timeline[0], voiceAssetId: 'old-dub' }, false), {
     keepSource: true, embeddedLipSync: true, voiceAssetId: undefined
@@ -500,7 +500,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(isLipSyncShot({ ...switched, audioMode: undefined, audioAssetId: 'legacy-dub' }), false)
   assert.equal(needsExternalTts({ ...switched, voiceover: ' ' }, project.current), false)
   assert.equal(needsExternalTts(switched, { pipelineMode: 'smart-speech', speechWorkflow: { mode: 'digital-human' } }), false)
-  assert.equal(shotPlaybackDuration(switched), 5)
+  assert.equal(shotPlaybackDuration(switched), 4.1)
   assert.ok(Math.abs(clipCaptionTiming(project.current, clip).duration - 2.3) < 1e-9)
   assert.equal(clipCaptionTiming(project.current, clip).startTime, clip.startTime)
   assert.match(project.current.captionSrt, /00:00:00,000 --> 00:00:02,300/)
@@ -526,7 +526,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   requests.length = 0
   await generateShotVideo(project.current.shots[0])
   assert.deepEqual(requests.map(({ kind }) => kind), ['status', 'download'])
-  assert.equal(shotPlaybackDuration(project.current.shots[0]), 3.9)
+  assert.equal(shotPlaybackDuration(project.current.shots[0]), 3.8)
   assert.equal(project.current.shots[0].lipSyncSpeechStarts['lip-video'], 0.5)
   assert.equal(generated.length, 1)
   assert.equal(frameReads, 1)

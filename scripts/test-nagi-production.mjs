@@ -25,7 +25,7 @@ after(async () => {
   if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
 })
 
-const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, restoreMinimumLipSyncClips, resolveExportCaptionCues } =
+const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, restoreAutomaticLipSyncClips, resolveExportCaptionCues } =
   await vite.ssrLoadModule('/src/utils/timeline.ts')
 const { useProjectStore } = await vite.ssrLoadModule('/src/stores/project.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
@@ -64,9 +64,9 @@ test('1초 미만의 립싱크 대사는 원래 자막 길이를 유지하고 �
   project.timeline = buildTimelineFromShots(project)
   assert.equal(project.timeline[0].duration, 2)
   const legacy = { ...project, timeline: [{ ...project.timeline[0], duration: 0.8 }] }
-  assert.equal(restoreMinimumLipSyncClips(legacy)[0].duration, 2)
+  assert.equal(restoreAutomaticLipSyncClips(legacy)[0].duration, 2)
   const edited = { ...legacy, timeline: [{ ...legacy.timeline[0], duration: 0.7, sourceIn: 0.1 }] }
-  assert.equal(restoreMinimumLipSyncClips(edited), edited.timeline)
+  assert.equal(restoreAutomaticLipSyncClips(edited), edited.timeline)
   assert.deepEqual(buildTimelineCaptionCues(project).map(({ start, end, text }) => ({ start, end, text })),
     [{ start: 0, end: 0.8, text: 'うん。' }])
 })
@@ -165,4 +165,21 @@ test('같은 프로젝트와 장면의 병렬 기준 이미지 요청은 하나�
   assert.notEqual(run(scene), retry)
   assert.equal(await retry, 2)
   assert.equal(calls, 3)
+})
+
+
+test('5초 립싱크 원본은 대사와 반응을 살려 자동 타임라인에서만 줄입니다', () => {
+  const shot = {
+    id: 'short-paced', index: 0, duration: 6, voiceover: '나기：うん。',
+    videoAssetId: 'synced', lipSyncVideos: { synced: 0.64 },
+    lipSyncSpeechStarts: { synced: 0.8 }, lipSyncVideoPlayback: { synced: 5 }
+  }
+  const project = { shots: [shot], timeline: [] }
+  const [clip] = buildTimelineFromShots(project)
+  assert.equal(clip.duration, 3.2)
+  assert.equal(restoreAutomaticLipSyncClips({ ...project, timeline: [{ ...clip, duration: 5 }] })[0].duration, 3.2)
+  assert.equal(restoreAutomaticLipSyncClips({ ...project, timeline: [{ ...clip, duration: 4 }] })[0].duration, 4)
+  shot.lipSyncVideos.synced = 3.84
+  shot.lipSyncSpeechStarts.synced = 0.66
+  assert.equal(buildTimelineFromShots(project)[0].duration, 5)
 })
