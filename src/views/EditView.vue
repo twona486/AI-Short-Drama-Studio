@@ -975,7 +975,7 @@ function goBack() {
             <span class="th">{{ shot.index + 1 }}</span>
             <span class="meta">
               <span class="n">{{ shot.title }}</span>
-              <span class="d">{{ shot.duration }}s<span v-if="!shot.videoAssetId && !shot.imageAssetId"> {{ $t('edit.noClipAsset') }}</span></span>
+              <span class="d">{{ shotPlaybackDuration(shot) }}s<span v-if="!shot.videoAssetId && !shot.imageAssetId"> {{ $t('edit.noClipAsset') }}</span></span>
             </span>
           </button>
           <button

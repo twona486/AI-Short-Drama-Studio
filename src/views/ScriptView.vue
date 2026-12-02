@@ -286,7 +286,10 @@ function applyPreset(p: typeof presets[0]) {
   toast.info(translate('script.exampleApplied', { p0: p.name }))
 }
 
-async function saveAndNext() {
+const savingStoryboard = ref(false)
+
+async function generateAndNext() {
+  if (savingStoryboard.value) return
   if (!content.value.trim() && productIds.value.length === 0) {
     toast.warn(translate('script.needScriptOrImageHint'))
     return
@@ -316,11 +319,18 @@ async function saveAndNext() {
     createdAt: prev?.createdAt ?? Date.now()
   }
 
-  project.setScript(script)
-  project.setAspectRatio(aspectRatio.value)
-  await project.save()
-  toast.success(translate('script.saved'))
-  router.push('/storyboard')
+  const projectId = project.current?.id
+  savingStoryboard.value = true
+  try {
+    project.setScript(script)
+    project.setAspectRatio(aspectRatio.value)
+    await project.save()
+    if (project.current?.id !== projectId || router.currentRoute.value.name !== 'script') return
+    toast.success(translate('script.saved'))
+    await router.push({ name: 'storyboard', state: { generateStoryboardFor: projectId } })
+  } finally {
+    savingStoryboard.value = false
+  }
 }
 
 function applyImportedMarkdown(text: string, filename: string) {
@@ -381,14 +391,6 @@ async function exportMarkdown() {
   a.click()
   URL.revokeObjectURL(url)
   toast.success(translate('script.exported'))
-}
-
-async function generateAndNext() {
-  if (!content.value.trim() && productIds.value.length === 0) {
-    toast.warn(translate('script.needScriptOrImage'))
-    return
-  }
-  await saveAndNext()
 }
 
 async function pickProductImages() {
@@ -472,7 +474,7 @@ async function removeProductImage(id: string) {
           @click="importMarkdown"
         >{{ $t('common.importMarkdown') }}</GradientButton>
         <GradientButton type="ghost" @click="exportMarkdown">{{ $t('script.export') }}</GradientButton>
-        <GradientButton icon="✨" @click="generateAndNext">{{ $t('script.saveGenerate') }}</GradientButton>
+        <GradientButton icon="✨" :loading="savingStoryboard" @click="generateAndNext">{{ $t('script.saveGenerate') }}</GradientButton>
       </div>
     </header>
 
@@ -630,7 +632,9 @@ async function removeProductImage(id: string) {
           <label class="field">
             <span class="label">
               {{ $t('script.content') }}
-              <span class="counter">{{ wordCount }} {{ $t('script.charactersEstimated') }} {{ estimatedShots }} {{ $t('script.shotCountDuration') }} {{ estimatedDuration }}s</span>
+              <span v-if="!targetDurationSec" class="counter">
+                {{ wordCount }} {{ $t('script.charactersEstimated') }} {{ estimatedShots }} {{ $t('script.shotCountDuration') }} {{ estimatedDuration }}s
+              </span>
               <span class="counter-hint" style="margin-left: 8px; color: var(--color-text-4); font-size: 10px;">
                 {{ $t('script.durationLimit') }}
               </span>
@@ -754,15 +758,15 @@ async function removeProductImage(id: string) {
           <div class="kv">
             <span>{{ $t('script.wordCount') }}</span><b>{{ wordCount }}</b>
           </div>
-          <div class="kv">
+          <div v-if="!targetDurationSec" class="kv">
             <span>{{ $t('script.estimatedShots') }}</span><b>{{ estimatedShots }}</b>
           </div>
-          <div class="kv">
+          <div v-if="!targetDurationSec" class="kv">
             <span>{{ $t('script.estimatedDuration') }}</span><b>{{ estimatedDuration }}s</b>
           </div>
           <div v-if="targetDurationSec" class="kv">
             <span>{{ $t('script.durationBudget') }}</span>
-            <b :class="{ over: Math.abs(estimatedDuration - targetDurationSec) > 10 }">
+            <b>
               {{ targetDurationSec }}s / {{ durationShots(targetDurationSec) }} {{ $t('script.shotCounter') }}
             </b>
           </div>
@@ -1341,9 +1345,6 @@ async function removeProductImage(id: string) {
   color: var(--color-text-1);
   font-size: 12px;
   padding: 0 8px;
-}
-.kv b.over {
-  color: #ff6b6b;
 }
 .product-row {
   display: flex;

@@ -2475,7 +2475,7 @@ export default {
     "lockSubjects": "영상 전체의 캐릭터와 장면을 먼저 정한 다음 샷을 구성해요. 이미지를 생성할 때는 캐릭터 설정 이미지와 장면 배경으로 일관성을 유지해요.",
     "mood": "전체 분위기",
     "moodHint": "이미지와 영상에 전체 분위기를 반영해요. 스타일 개요, 색상 팔레트, 조명은 영상 전체에 써요.",
-    "narrationCaption": "내레이션 대본 / 자막 (중국어)",
+    "narrationCaption": "내레이션 대본 / 자막",
     "needOne": "스토리보드를 하나 이상 먼저 만드십시오.",
     "next": "다음 단계 · AI 이미지",
     "object": "사물",
@@ -2497,7 +2497,7 @@ export default {
     "sceneAnchorHint": "장소마다 장면을 하나씩 만드세요. 기준 지점은 캐릭터의 위치를 설명하는 데 사용해요.",
     "shotSize": "샷 크기",
     "shotSizeExample": "익스트림 롱 샷 / 롱 샷 / 미디엄 샷 / 클로즈업 / 익스트림 클로즈업",
-    "soundEffects": "효과음 (중국어 짧은 구절, 쉼표 구분)",
+    "soundEffects": "효과음 (짧은 구절, 쉼표로 구분)",
     "soundExample": "빗소리, 나무배가 흔들리는 소리, 불이 타는 소리",
     "static": "고정",
     "styleBrief": "스타일 개요",
@@ -2506,8 +2506,8 @@ export default {
     "subjectRoleExample": "주인공 / 악역 / 관찰자…",
     "tilt": "이동",
     "variants": "상태 변형",
-    "visualDescription": "상세 화면 묘사 (중국어)",
-    "visualExample": "예: 옅은 안개가 깔린 밤의 호수 위로 나무배가 천천히 떠가고, 붉은 자수가 놓인 한푸 차림의 여인이 립스틱 뚜껑을 열어요…",
+    "visualDescription": "상세 화면 묘사 (영어)",
+    "visualExample": "예: A wooden boat drifts across a misty lake at night. A woman in a red embroidered robe opens a lipstick tube.",
     "writing": "AI가 스토리보드와 내레이션을 작성하고 있어요…"
   },
   "studio": {

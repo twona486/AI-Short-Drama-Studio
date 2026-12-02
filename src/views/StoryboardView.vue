@@ -27,6 +27,12 @@ onMounted(() => {
   if (!project.current?.script) {
     toast.warn(translate('storyboard.enterScriptFirst'))
     router.push('/script')
+    return
+  }
+  const { generateStoryboardFor, ...state } = window.history.state ?? {}
+  if (generateStoryboardFor === project.current.id) {
+    window.history.replaceState(state, '')
+    void generate()
   }
 })
 
@@ -91,17 +97,16 @@ function hasDirectingNotes(s: Shot) {
 }
 
 async function generate() {
-  if (!project.current?.script) return
-  if (shots.value.some((s) => s.imageAssetId || s.videoAssetId)) {
-    const ok = await confirmAction(
-      translate('storyboard.regenerateConfirm')
-    )
-    if (!ok) return
-  }
+  const current = project.current
+  if (!current?.script || generating.value) return
+  const script = current.script
   generating.value = true
   try {
+    if (shots.value.some((s) => s.imageAssetId || s.videoAssetId) &&
+      !await confirmAction(translate('storyboard.regenerateConfirm'))) return
+    if (project.current?.id !== current.id) return
     const productImages: string[] = []
-    for (const id of (project.current.script.referenceAssetIds ?? []).slice(0, 5)) {
+    for (const id of (script.referenceAssetIds ?? []).slice(0, 5)) {
       const blob = await assets.getBlob(id)
       if (!blob) continue
       try {
@@ -113,29 +118,31 @@ async function generate() {
     if (productImages.length) {
       toast.info(translate('storyboard.referenceSent', { p0: productImages.length }), 2000)
     }
-    const look = lookFromScript(project.current.script)
+    if (project.current?.id !== current.id) return
+    const look = lookFromScript(script)
     const runResult = await generateStoryboard(
       {
-        topic: project.current.script.topic,
-        content: project.current.script.content,
+        topic: script.topic,
+        content: script.content,
         style: look.style,
-        shotDuration: project.current.script.shotDuration,
+        shotDuration: script.shotDuration,
         ...activeStoryboardDuration(),
-        aspectRatio: project.current.settings.aspectRatio,
-        dialogueLanguage: project.current.settings.dialogueLanguage,
-        keywords: project.current.script.keywords,
-        targetDurationSec: project.current.script.targetDurationSec || undefined,
+        aspectRatio: current.settings.aspectRatio,
+        dialogueLanguage: current.settings.dialogueLanguage,
+        keywords: script.keywords,
+        targetDurationSec: script.targetDurationSec || undefined,
         productImages
       },
       (msg) => toast.info(msg, 2000)
     )
+    if (project.current?.id !== current.id) return
     const newShots = storyboardToShots(runResult.result)
     project.setShots(newShots)
     project.setSubjects(runResult.result.subjects ?? [])
     project.setScenes(runResult.result.scenes ?? [])
     await project.save()
     // 프로젝트별 감독 지침을 Script에 저장한다.
-    if (project.current?.script) {
+    if (project.current?.id === current.id && project.current.script) {
       const r = runResult.result
       project.setScript({
         ...project.current.script,
