@@ -709,6 +709,14 @@ export const useProjectStore = defineStore('project', () => {
     touch()
   }
 
+  function setMusicClips(items: NonNullable<Project["musicClips"]>) {
+    if (!current.value) return
+    current.value.musicClips = items
+    current.value.bgmClip = undefined
+    current.value.bgmAssetId = undefined
+    touch()
+  }
+
   function setTextOverlays(items: NonNullable<Project['textOverlays']>) {
     if (!current.value) return
     current.value.textOverlays = items
@@ -1039,6 +1047,7 @@ export const useProjectStore = defineStore('project', () => {
     setCaptionSrt,
     setBgm,
     setBgmClip,
+    setMusicClips,
     setTextOverlays,
     setFinalVideo,
     setAgentState,

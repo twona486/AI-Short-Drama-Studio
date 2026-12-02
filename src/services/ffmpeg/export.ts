@@ -18,6 +18,7 @@ import { isBelow720p } from './realEsrganOptions'
 import { cropPosition } from '@/utils/cinemaCrop'
 import { probeMedia } from './probe'
 import { confirmAction } from '@/utils/confirmAction'
+import { musicMixFilter, type ExportMusicClip } from './musicMix'
 import type { CaptionStyle, TimelineClip, TransitionType } from '@/types'
 
 export interface ExportInput {
@@ -40,6 +41,7 @@ export interface ExportInput {
   bgmStartTime?: number
   bgmSourceIn?: number
   bgmDuration?: number
+  music?: ExportMusicClip[]
   /** 스토리보드 원본 환경음 볼륨(0은 무음, 권장 범위 0.35~0.7) */
   originalVolume?: number
   /** 샷 ID별 내레이션 오디오를 해당 클립에 합성한다. */
@@ -131,6 +133,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
     let cursor = 0
     const concatLines: string[] = []
     const cues: SubtitleCue[] = []
+    const speech: { start: number; end: number }[] = []
 
     for (let i = 0; i < enabled.length; i++) {
       signal?.throwIfAborted()
@@ -267,6 +270,11 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         }
       }
 
+      if (input.voiceoverAudioMap?.has(clip.id) || (keepAmbient && input.voiceoverMap.get(clip.shotId)?.trim())) {
+        const previous = speech.at(-1)
+        if (previous && previous.end === cursor) previous.end += duration
+        else speech.push({ start: cursor, end: cursor + duration })
+      }
       cursor += duration
     }
 
@@ -313,7 +321,23 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
     }
 
     input.onPercent?.(90)
-    if (input.bgm) {
+    const music = input.music?.filter(clip => clip.duration >= 0.01 && clip.startTime < cursor - 0.01) ?? []
+    if (music.length) {
+      input.onProgress?.(t('ffmpegExport.addMusic'))
+      const names: string[] = []
+      for (const [index, clip] of music.entries()) {
+        const name = `music_${index}.${guessExt(clip.blob.type, 'audio')}`
+        await writeFile(ffmpeg, name, clip.blob)
+        names.push(name)
+      }
+      const output = 'with_music.mp4'
+      await safeExec(ffmpeg, [
+        '-i', finalName, ...names.flatMap(name => ['-stream_loop', '-1', '-i', name]),
+        '-filter_complex', musicMixFilter(music, cursor, speech), '-map', '0:v:0', '-map', '[a]',
+        '-t', String(cursor), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-y', output
+      ], t('ffmpegExport.mixMusic'))
+      finalName = output
+    } else if (input.bgm) {
       const bgmName = 'bgm.' + guessExt(input.bgm.type, 'audio')
       await writeFile(ffmpeg, bgmName, input.bgm)
       const withBGM = 'with_bgm.mp4'

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
 import { transform } from 'esbuild'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
 
 const source = await readFile(new URL('../electron/native-ffmpeg.ts', import.meta.url), 'utf8')
 const { code } = await transform(source, { loader: 'ts', format: 'esm' })
@@ -43,4 +46,48 @@ test('네이티브 FFmpeg는 고정된 21:9 크롭 식을 적용합니다', () =
   const crop = 'crop=1680:720:(iw-ow)/2:(ih-oh)*0.250000'
   assert.ok(nativeArgs(['-i', 'clip_0_in.mp4', '-vf', crop + ',setsar=1', 'clip_0.mp4']).includes(crop + ',setsar=1'))
   assert.throws(() => nativeArgs(['-i', 'clip_0_in.mp4', '-vf', crop.replace('0.250000', 't'), 'clip_0.mp4']), /Unsupported export option/)
+})
+
+test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 비워 둡니다', async () => {
+  const vite = await createServer({
+    configFile: false, envDir: false,
+    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+    server: { middlewareMode: true, ws: false }
+  })
+  try {
+    const { musicMixFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/musicMix.ts')
+    const song = { sourceIn: 0, duration: 2, volume: 0.5, fadeIn: 0.3, fadeOut: 0.3, duck: true }
+    const graph = musicMixFilter([{ ...song, startTime: 0 }, { ...song, startTime: 3 }], 6,
+      [{ start: 0, end: 0.7 }, { start: 4, end: 4.4 }])
+    const args = nativeArgs([
+      '-i', 'concated.mp4', '-stream_loop', '-1', '-i', 'music_0.mp3', '-stream_loop', '-1', '-i', 'music_1.mp3',
+      '-filter_complex', graph, '-map', '[a]', '-c:a', 'aac', 'with_music.mp4'
+    ])
+    assert.ok(args.includes(graph))
+    assert.throws(() => nativeArgs([
+      '-i', 'concated.mp4', '-filter_complex', "[0:a]volume='random(1)':eval=frame[a]", 'with_music.mp4'
+    ]), /Unsupported export option/)
+
+    const mixed = spawnSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo:d=6',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=44100:duration=2',
+      '-filter_complex', graph, '-map', '[a]', '-f', 'f32le', 'pipe:1'
+    ], { maxBuffer: 4 * 1024 * 1024 })
+    if (mixed.error?.code === 'ENOENT') return
+    assert.equal(mixed.status, 0, mixed.stderr?.toString())
+    function rms(start, end) {
+      const first = Math.floor(start * 44100) * 8
+      const last = Math.floor(end * 44100) * 8
+      let sum = 0
+      for (let offset = first; offset < last; offset += 8) sum += mixed.stdout.readFloatLE(offset) ** 2
+      return Math.sqrt(sum / ((last - first) / 8))
+    }
+    assert.ok(rms(0.4, 0.6) < rms(1.2, 1.5) / 2)
+    assert.ok(rms(1.85, 1.95) < rms(1.2, 1.5) / 2)
+    assert.equal(rms(2.2, 2.7), 0)
+    assert.ok(rms(3.5, 3.7) > 0.02)
+  } finally {
+    await vite.close()
+  }
 })
