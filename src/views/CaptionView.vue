@@ -17,7 +17,7 @@ import Tag from '@/components/common/Tag.vue'
 import TtsModelSelect from '@/components/settings/TtsModelSelect.vue'
 import type { CaptionStyle, Shot, ShotAudioMode } from '@/types'
 import { ensureTimelineFromShots } from '@/utils/timeline'
-import { buildTimelineCaptionCues, clipCaptionDuration } from '@/utils/timeline'
+import { buildTimelineCaptionCues, clipCaptionTiming } from '@/utils/timeline'
 import { effectiveShotAudioMode, isDigitalHumanSpeechProject, isLipSyncShot, needsExternalTts, shotLipSyncDuration, shotPlaybackDuration } from '@/utils/shot'
 
 const router = useRouter()
@@ -100,13 +100,14 @@ const lines = computed(() => {
   if (clips.length > 0) {
     return clips.map((c, i) => {
       const shot = shots.value.find((s) => s.id === c.shotId)
+      const timing = project.current ? clipCaptionTiming(project.current, c) : c
       return {
         key: c.id,
         shotId: c.shotId,
         index: (shot?.index ?? i) + 1,
         title: shot?.title || translate('caption.clipNumber', { p0: i + 1 }),
-        start: c.startTime,
-        duration: project.current ? clipCaptionDuration(project.current, c) : c.duration,
+        start: timing.startTime,
+        duration: timing.duration,
         text: shot?.voiceover ?? '',
         audioAssetId: shot?.audioAssetId,
         shot
@@ -118,13 +119,14 @@ const lines = computed(() => {
     const start = t
     const duration = shotPlaybackDuration(shot)
     t += duration
+    const timing = project.current ? clipCaptionTiming(project.current, { shotId: shot.id, startTime: start, duration }) : { startTime: start, duration }
     return {
       key: shot.id,
       shotId: shot.id,
       index: shot.index + 1,
       title: shot.title,
-      start,
-      duration,
+      start: timing.startTime,
+      duration: timing.duration,
       text: shot.voiceover,
       audioAssetId: shot.audioAssetId,
       shot

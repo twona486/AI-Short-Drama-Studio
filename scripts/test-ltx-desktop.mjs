@@ -273,7 +273,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   const { useProjectStore } = await vite.ssrLoadModule('/src/stores/project.ts')
   const { useAssetsStore } = await vite.ssrLoadModule('/src/stores/assets.ts')
   const { isLipSyncShot, needsExternalTts, shotPlaybackDuration } = await vite.ssrLoadModule('/src/utils/shot.ts')
-  const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, clipCaptionDuration, clipLipSyncDuration } = await vite.ssrLoadModule('/src/utils/timeline.ts')
+  const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, clipCaptionTiming, clipLipSyncDuration } = await vite.ssrLoadModule('/src/utils/timeline.ts')
   const { toSRT } = await vite.ssrLoadModule('/src/services/ffmpeg/subtitle.ts')
   const { joinLipSyncWavs } = await vite.ssrLoadModule('/src/services/ai/lipSyncWav.ts')
 
@@ -401,7 +401,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   const persisted = []
   context.mock.method(project, 'save', async () => {
     const shot = project.current.shots[0]
-    persisted.push({ id: shot.videoTaskId, duration: shot.lipSyncTask?.duration, playback: shot.lipSyncTask?.playbackDuration })
+    persisted.push({ id: shot.videoTaskId, duration: shot.lipSyncTask?.duration, playback: shot.lipSyncTask?.playbackDuration, start: shot.lipSyncTask?.speechStart })
   })
   const shot = {
     id: 'shot1', index: 0, title: '인사', duration: 6, cameraMovement: 'push',
@@ -442,10 +442,10 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(uploaded[1].body.toString(), 'hello')
   const wav = uploaded[0].body
   assert.equal(wav.readUInt32LE(24), 24_000)
-  assert.equal(wav.readUInt32LE(40), 196_000)
+  assert.equal(wav.readUInt32LE(40), 244_000)
   const pcm = wav.subarray(44)
   assert.deepEqual(pcm, Buffer.concat([
-    Buffer.alloc(110_400, 1), Buffer.alloc(85_600)
+    Buffer.alloc(38_400), Buffer.alloc(110_400, 1), Buffer.alloc(95_200)
   ]))
   for (const samples of [48_000, 49_000, 49_001, 55_200, 57_000, 72_000]) {
     const source = Uint8Array.from(pcmToWav(Buffer.alloc(samples * 2, 1)).wav).buffer
@@ -456,27 +456,40 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
     assert.ok(uploadDuration - duration <= 0.4)
   }
   const shortSpeech = Uint8Array.from(pcmToWav(Buffer.alloc(38_400, 1)).wav).buffer
-  const paced = joinLipSyncWavs([shortSpeech], { shotDuration: 2, maxUploadDuration: 10 })
+  const paced = joinLipSyncWavs([shortSpeech], { maxUploadDuration: 10 })
   assert.equal(paced.duration, 0.8)
-  assert.equal(paced.playbackDuration, 3.5)
+  assert.equal(paced.playbackDuration, 5)
+  assert.equal(paced.speechStart, 0.8)
   assert.ok(paced.uploadDuration > paced.playbackDuration)
-  const capped = joinLipSyncWavs([shortSpeech], { shotDuration: 20, maxUploadDuration: 4 })
+  const capped = joinLipSyncWavs([shortSpeech], { maxUploadDuration: 4 })
   assert.ok(capped.uploadDuration <= 4)
   assert.ok(capped.playbackDuration > 3.5)
-  assert.match(submitted[0].params.prompt, /Minji \(Short hair and a blue jacket\) looks at the camera and speaks/)
-  assert.doesNotMatch(submitted[0].params.prompt, /beat|silent|no speech|mouth closed|wide shot/i)
+  const longSpeech = Uint8Array.from(pcmToWav(Buffer.alloc(24_000 * 2 * 6, 1)).wav).buffer
+  const long = joinLipSyncWavs([longSpeech], { maxUploadDuration: 10 })
+  assert.equal(long.speechStart, 0)
+  assert.equal(long.duration, 6)
+  assert.equal(long.playbackDuration, 6.5)
+  assert.equal(submitted[0].params.prompt, [
+    "The speaker named Minji (Short hair and a blue jacket) speaks naturally in sync with the input audio. Keep the mouth clearly visible in one continuous take.",
+    "Keep the gaze established by the opening frame.",
+    "Keep the camera nearly still, with only subtle natural drift.",
+    "In 5 seconds, show only this action: The featured character blinks once and holds their gaze. Toward the end, their shoulders relax slightly.",
+    "Keep the mouth at rest during silence.",
+    "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame."
+  ].join(" "))
   assert.equal(requests.filter(({ kind }) => kind === 'submitAudio').length, 1)
   assert.equal(requests.filter(({ kind }) => kind === 'submit').length, 0)
   assert.doesNotMatch(submitted[0].params.prompt, /[가-힣\n]/)
-  assert.deepEqual(persisted, [{ id: 'ltx-desktop:lip-job', duration: 2.3, playback: 4 }, { id: undefined, duration: undefined, playback: undefined }])
-  assert.equal(shotPlaybackDuration(project.current.shots[0]), 4)
+  assert.deepEqual(persisted, [{ id: 'ltx-desktop:lip-job', duration: 2.3, playback: 5, start: 0.8 }, { id: undefined, duration: undefined, playback: undefined, start: undefined }])
+  assert.equal(shotPlaybackDuration(project.current.shots[0]), 5)
   assert.equal(project.current.shots[0].duration, 6)
-  assert.equal(project.current.timeline[0].duration, 4)
-  assert.match(project.current.captionSrt, /00:00:02,300/)
+  assert.equal(project.current.timeline[0].duration, 5)
+  assert.match(project.current.captionSrt, /00:00:00,800 --> 00:00:03,100/)
   assert.deepEqual(clipAudioSelection(project.current, { ...project.current.timeline[0], voiceAssetId: 'old-dub' }, false), {
     keepSource: true, embeddedLipSync: true, voiceAssetId: undefined
   })
-  assert.equal(clipCaptionDuration(project.current, { ...project.current.timeline[0], duration: 6 }), 2.3)
+  const trimmed = { ...project.current.timeline[0], startTime: 10, sourceIn: 0.3, speed: 2, duration: 2 }
+  assert.deepEqual(clipCaptionTiming(project.current, trimmed), { startTime: 10.25, duration: 1.15 })
   assert.equal(clipLipSyncDuration(project.current, { ...project.current.timeline[0], assetId: 'older-video' }), undefined)
   project.setShotAudioMode(shot.id, 'tts')
   const switched = project.current.shots[0]
@@ -487,8 +500,10 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(isLipSyncShot({ ...switched, audioMode: undefined, audioAssetId: 'legacy-dub' }), false)
   assert.equal(needsExternalTts({ ...switched, voiceover: ' ' }, project.current), false)
   assert.equal(needsExternalTts(switched, { pipelineMode: 'smart-speech', speechWorkflow: { mode: 'digital-human' } }), false)
-  assert.equal(shotPlaybackDuration(switched), 4)
-  assert.equal(clipCaptionDuration(project.current, clip), 2.3)
+  assert.equal(shotPlaybackDuration(switched), 5)
+  assert.ok(Math.abs(clipCaptionTiming(project.current, clip).duration - 2.3) < 1e-9)
+  assert.equal(clipCaptionTiming(project.current, clip).startTime, clip.startTime)
+  assert.match(project.current.captionSrt, /00:00:00,000 --> 00:00:02,300/)
   for (const keepAmbient of [true, false]) {
     assert.deepEqual(clipAudioSelection(project.current, clip, keepAmbient), {
       keepSource: false, embeddedLipSync: false, voiceAssetId: 'new-dub'
@@ -507,11 +522,12 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
     })
   }
 
-  project.updateShot(shot.id, { videoTaskId: 'ltx-desktop:lip-job', lipSyncTask: { id: 'ltx-desktop:lip-job', duration: 2.3, playbackDuration: 3.9 } })
+  project.updateShot(shot.id, { videoTaskId: 'ltx-desktop:lip-job', lipSyncTask: { id: 'ltx-desktop:lip-job', duration: 2.3, playbackDuration: 3.9, speechStart: 0.5 } })
   requests.length = 0
   await generateShotVideo(project.current.shots[0])
   assert.deepEqual(requests.map(({ kind }) => kind), ['status', 'download'])
   assert.equal(shotPlaybackDuration(project.current.shots[0]), 3.9)
+  assert.equal(project.current.shots[0].lipSyncSpeechStarts['lip-video'], 0.5)
   assert.equal(generated.length, 1)
   assert.equal(frameReads, 1)
 

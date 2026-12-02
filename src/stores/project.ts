@@ -428,7 +428,7 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /** 영상을 샷에 연결한다. 이전 영상은 리소스 라이브러리와 이력에 남긴다. */
-  function assignShotVideo(shotId: ID, assetId: ID, lipSyncDuration?: number, playbackDuration?: number) {
+  function assignShotVideo(shotId: ID, assetId: ID, lipSyncDuration?: number, playbackDuration?: number, speechStart?: number) {
     if (!current.value) return
     const shot = current.value.shots.find((s) => s.id === shotId)
     if (!shot) return
@@ -440,12 +440,14 @@ export const useProjectStore = defineStore('project', () => {
     const lipSyncVideoPlayback = playbackDuration
       ? { ...shot.lipSyncVideoPlayback, [assetId]: playbackDuration }
       : shot.lipSyncVideoPlayback
+    const lipSyncSpeechStarts = lipSyncDuration ? { ...shot.lipSyncSpeechStarts, [assetId]: speechStart ?? 0 } : shot.lipSyncSpeechStarts
     const nextDuration = shotPlaybackDuration({ ...shot, videoAssetId: assetId, lipSyncVideos, lipSyncVideoPlayback })
     const changedDuration = previousDuration !== nextDuration
-    const changedSpeech = shotLipSyncDuration(shot) !== lipSyncVideos?.[assetId]
+    const changedSpeech = shotLipSyncDuration(shot) !== lipSyncVideos?.[assetId] ||
+      (shot.lipSyncSpeechStarts?.[shot.videoAssetId || ""] ?? 0) !== (lipSyncSpeechStarts?.[assetId] ?? 0)
     const autoCaptions = (changedDuration || changedSpeech) && current.value.captionSrt &&
       current.value.captionSrt === toSRT(buildTimelineCaptionCues(current.value))
-    updateShot(shotId, { videoAssetId: assetId, videoHistoryIds, lipSyncVideos, lipSyncVideoPlayback, status: 'video-generated' })
+    updateShot(shotId, { videoAssetId: assetId, videoHistoryIds, lipSyncVideos, lipSyncVideoPlayback, lipSyncSpeechStarts, status: 'video-generated' })
 
     const timeline = current.value.timeline
     const synced = changedDuration ? timeline.filter((clip) => clip.shotId === shotId && !clip.assetId &&
@@ -623,6 +625,8 @@ export const useProjectStore = defineStore('project', () => {
     audioMode = compatibleShotAudioMode(audioMode, shotSupportsVideoVoice(shot))
     if (shot.audioMode === audioMode) return
     const keepTts = audioMode === 'tts'
+    const autoCaptions = shot.lipSyncSpeechStarts && current.value.captionSrt &&
+      current.value.captionSrt === toSRT(buildTimelineCaptionCues(current.value))
     current.value.shots[idx] = {
       ...shot,
       audioMode,
@@ -632,6 +636,7 @@ export const useProjectStore = defineStore('project', () => {
       audioAssetId: keepTts ? shot.audioAssetId : undefined,
       status: shot.status
     }
+    if (autoCaptions) current.value.captionSrt = toSRT(buildTimelineCaptionCues(current.value))
     touch()
   }
 

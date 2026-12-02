@@ -1724,6 +1724,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     let first: Blob | undefined
     let lipSyncDuration = resuming && shot.lipSyncTask?.id === resumeTaskId ? shot.lipSyncTask?.duration : undefined
     let playbackDuration = lipSyncDuration ? shot.lipSyncTask?.playbackDuration : undefined
+    let speechStart = lipSyncDuration ? shot.lipSyncTask?.speechStart : undefined
     if (!resuming && wantsLipSync) {
       const lines = openAiLipSyncLines(shot, p)
       if (!lines.length) throw new Error(translate('lipSync.noDialogue'))
@@ -1739,7 +1740,6 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const target = ltxLipSyncSpeaker(subject, speakerName, p.props?.map(prop => prop.name))
       first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
       const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground || (shot.subjectIds?.length ?? 0) > 1)
-      lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot)
       onProgress?.(translate('lipSync.synthesizing', { current: 1, total: 1 }))
       const delivery = tts.elevenLabs
         ? { ...elevenLabsShotSpeech(shot, p, subject), subjects: p.subjects, text: speech.text }
@@ -1752,7 +1752,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const max = project.shotLipSyncLimit(shot) || ltxDesktopAudioMax(ltxDesktopAudioResolution(videoResolution))
       let joined: ReturnType<typeof joinLipSyncWavs>
       try {
-        joined = joinLipSyncWavs([wav], { shotDuration: shot.duration, maxUploadDuration: max })
+        joined = joinLipSyncWavs([wav], { maxUploadDuration: max })
       } catch (error) {
         if (error instanceof LipSyncWavError) throw new Error(translate(`providerRequestErrors.${error.kind}`))
         throw error
@@ -1762,6 +1762,8 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       lipSyncWav = joined.wav
       lipSyncDuration = joined.duration
       playbackDuration = joined.playbackDuration
+      speechStart = joined.speechStart
+      lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot, playbackDuration)
       ensureNotCancelled(signal)
       if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
       first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, directed ? undefined : {
@@ -1795,7 +1797,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, {
           videoTaskId, videoProfileId: profile?.id,
           candidateVideoTask: generation ? { id: videoTaskId, generation } : undefined,
-          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration } : undefined
+          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration, speechStart } : undefined
         })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId, videoProfileId: profile?.id })
         await project.save()
@@ -1821,7 +1823,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const measuredDuration = asset.kind === "video" && Number.isFinite(asset.duration) && asset.duration > 0
         ? asset.duration : undefined
       const playback = playbackDuration && measuredDuration ? Math.min(playbackDuration, measuredDuration) : playbackDuration
-      project.assignShotVideo(shot.id, asset.id, lipSyncDuration, playback)
+      project.assignShotVideo(shot.id, asset.id, lipSyncDuration, playback, speechStart)
       project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
       if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
       await project.save()
@@ -2759,6 +2761,7 @@ function mergeShotAssets(next: Shot[], prev: Shot[]): Shot[] {
       imageHistoryIds: old.imageHistoryIds,
       videoHistoryIds: old.videoHistoryIds,
       lipSyncVideos: old.lipSyncVideos,
+      lipSyncSpeechStarts: old.lipSyncSpeechStarts,
       lipSyncVideoPlayback: old.lipSyncVideoPlayback,
       candidateReviews: old.candidateReviews,
       audioHistoryIds: old.audioHistoryIds,
