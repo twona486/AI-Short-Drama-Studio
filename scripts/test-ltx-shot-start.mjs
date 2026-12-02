@@ -17,7 +17,7 @@ const { code } = await transform(
       canvasVideoModelForShot, isLtxTask, isLtxProfile, shotNodeAspect, tryLoadRefImageBlob,
       ltxGenerationAspect, getAIMode, getVideoConfig, isLtxDesktop, isDesktop, desktop, ltxDesktopError,
       getImageConfig, resolveImageAdapter, collectFrameRefBlobs, ensureOpeningScene, renderShotFrame, ensureNotCancelled,
-      translate, aspectToSize, canvasVideoResolutionForShot, shotVideoAudio, generateVideo,
+      requireSingleFrames, translate, aspectToSize, canvasVideoResolutionForShot, shotVideoAudio, generateVideo,
       setActiveProjectDir, nearestVideoDuration, videoDurationCapability, ltxShotSpeechTooFast,
       ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
       subjectsForShot, ltxLipSyncSpeaker, ltxLipSyncPrompt, generateSpeech, joinLipSyncWavs,
@@ -68,6 +68,7 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
     ltxDesktopError: (reply) => reply.kind,
     shotNodeAspect: () => aspect,
     tryLoadRefImageBlob: (id) => stored.get(id),
+    requireSingleFrames() {},
     DRAW_THINGS_PROVIDER,
     getImageConfig: () => ({
       apiKey: imageKey, model: imageModel, provider: imageProvider,

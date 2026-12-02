@@ -38,7 +38,7 @@ export function matchSubject(token: string, subjects: Subject[]): Subject | unde
   const key = String(token ?? '').trim()
   if (!key) return undefined
   const lower = key.toLowerCase()
-  return subjects.find((s) =>
+  return subjects.find((s) => s.id === key) ?? subjects.find((s) =>
     subjectMatchKeys(s).some((k) => k === key || k.toLowerCase() === lower)
   )
 }
@@ -68,6 +68,7 @@ export function boundSubjectIds(shot: Shot, subjects: Subject[]): ID[] {
   const explicit = (shot.subjectIds ?? [])
     .map((token) => matchSubject(String(token), subjects)?.id)
     .filter((id): id is ID => Boolean(id))
+  if (shot.manualSubjectRefs) return uniqueIds(explicit)
   const inferred = inferSubjectsFromText(shotCastText(shot), subjects).map((s) => s.id)
   return uniqueIds([...explicit, ...inferred])
 }
@@ -80,7 +81,7 @@ function castRefEntries(
   const subjects = project.subjects ?? []
   const bound = boundSubjectIds(shot, subjects)
   const speakerLabel = (shot.voiceover || '').match(/^([^：:\n]{1,12})[：:]/)?.[1]?.trim()
-  const speaker = speakerLabel ? matchSubject(speakerLabel, subjects) : undefined
+  const speaker = speakerLabel && !shot.manualSubjectRefs ? matchSubject(speakerLabel, subjects) : undefined
   const wanted = uniqueIds([...(speaker ? [speaker.id] : []), ...bound]).slice(0, 4)
   const out: { id: ID; label: string }[] = []
   for (const sid of wanted) {
@@ -120,7 +121,7 @@ export function collectShotVideoEntries(shot: Shot, project: Project): VideoRefE
   const subjects = project.subjects ?? []
   const bound = boundSubjectIds(shot, subjects)
   const speakerLabel = (shot.voiceover || '').match(/^([^：:\n]{1,12})[：:]/)?.[1]?.trim()
-  const speaker = speakerLabel ? matchSubject(speakerLabel, subjects) : undefined
+  const speaker = speakerLabel && !shot.manualSubjectRefs ? matchSubject(speakerLabel, subjects) : undefined
   const wanted = uniqueIds([...(speaker ? [speaker.id] : []), ...bound])
   const out: VideoRefEntry[] = []
   for (const sid of wanted) {
@@ -264,6 +265,7 @@ export function resolveOpeningRoles(shot: Pick<Shot, 'openingRoles' | 'openingPr
 }
 
 export function openingFrameCast(shot: Shot, project: Project): Subject[] {
+  if (shot.manualSubjectRefs) return subjectsForShot(shot, project)
   const subjects = project.subjects ?? []
   const roles = resolveOpeningRoles(shot, subjects)
   if (roles?.focus && roles.foreground) return [roles.focus, roles.foreground]

@@ -1035,6 +1035,8 @@ export default {
     "vp9": "VP9，体积更小"
   },
   "framePairSlots": {
+    "singleFrameHint": "请选择一张无分格的起始帧。留空时会在生成视频时创建。",
+    "gridRejected": "这是一张分格图。请选择无分格的图片或清空该帧。",
     "end": "尾帧",
     "optionalEnd": "尾帧（可选）",
     "replace": "更换",
@@ -1163,6 +1165,10 @@ export default {
     "generate": "出图"
   },
   "images": {
+    "shotCastLinks": "参考角色和场景",
+    "autoSubjectRefs": "自动关联角色",
+    "shotScene": "场景",
+    "autoSceneRef": "自动关联（{name}）",
     "addReferenceFromLibrary": "从资源库添加参考图",
     "allReady": "全部已就绪",
     "animal": "动物",

@@ -1291,6 +1291,8 @@ export default {
     "vp9": "VP9 · 더 작은 파일 크기"
   },
   "framePairSlots": {
+    "singleFrameHint": "시작 프레임은 분할되지 않은 이미지 한 장을 사용해 주세요. 비워 두면 영상 생성 시 새로 만들어요.",
+    "gridRejected": "이 이미지는 분할 이미지입니다. 분할되지 않은 이미지를 선택하거나 프레임을 비워 주세요.",
     "end": "끝 프레임",
     "optionalEnd": "끝 프레임 (선택 사항)",
     "replace": "바꾸기",
@@ -1425,6 +1427,10 @@ export default {
     "openSettings": "설정 열기"
   },
   "images": {
+    "shotCastLinks": "참조 캐릭터와 장면",
+    "autoSubjectRefs": "캐릭터 자동 연결",
+    "shotScene": "장면",
+    "autoSceneRef": "자동 연결 ({name})",
     "addReferenceFromLibrary": "리소스 라이브러리에서 참조 이미지 추가",
     "allReady": "모두 준비됨",
     "animal": "동물",

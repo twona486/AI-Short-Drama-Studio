@@ -1,3 +1,4 @@
+import { isPanelFrameImage } from '@/utils/frameImage'
 import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
 import type { GenerationEstimate } from '@/services/ai/generationPricing'
 import { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } from "@/utils/sceneMaster"
@@ -1267,6 +1268,15 @@ async function tryLoadRefImageBlob(id?: ID): Promise<Blob | undefined> {
   }
 }
 
+function panelFrame(id?: ID): boolean {
+  if (!id) return false
+  return isPanelFrameImage(id, useProjectStore().current, useAssetsStore().getMeta(id) || useLibraryStore().getMeta(id))
+}
+
+function requireSingleFrames(...ids: (ID | undefined)[]) {
+  if (ids.some(panelFrame)) throw new Error(translate('framePairSlots.gridRejected'))
+}
+
 function canvasVideoNodeForShot(shot: Shot) {
   return useProjectStore().current?.canvas?.nodes.find(
     (n) => n.type === 'shotVideo' && n.data.shotId === shot.id
@@ -1627,6 +1637,7 @@ async function prepareLtxShotStart(
   if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
   const latest = refreshShot(shot.id)
   if (!speakerFrame && latest.firstFrameAssetId !== shot.firstFrameAssetId) {
+    requireSingleFrames(latest.firstFrameAssetId)
     const selected = await tryLoadRefImageBlob(latest.firstFrameAssetId)
     if (selected) return selected
   }
@@ -1657,6 +1668,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     throw new Error(translate('lipSync.unavailable'))
   }
   if (resuming || (canvasVideoModelForShot(shot) === 'h3' && isLtxProfile(profile))) {
+    if (!resuming) requireSingleFrames(shot.firstFrameAssetId, wantsLipSync ? undefined : shot.lastFrameAssetId)
     const p = project.current
     const resumeTaskId = shot.videoTaskId
     const aspectRatio = ltxGenerationAspect(shotNodeAspect(p, shot.id, 'shotVideo'))
@@ -1801,6 +1813,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
   // 일반 경로에서도 이전 샷과 현재 샷의 연결을 유지한다.
   let chainFirstBlob: Blob | undefined
   if (perShotFl2va || chainFl2va) {
+    requireSingleFrames(shot.firstFrameAssetId, shot.lastFrameAssetId)
     const ordered = [...project.current.shots].sort((a, b) => a.index - b.index)
     // 샷 삭제로 번호가 연속적이지 않을 수 있어 배열 위치로 앞뒤 샷을 찾는다.
     const pos = ordered.findIndex((item) => item.id === shot.id)
@@ -1823,7 +1836,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         onProgress?.('이전 샷 영상이 없어 현재 샷 이미지를 시작 프레임으로 사용합니다.')
       }
     }
-    if (!firstBlob && shot.imageAssetId) {
+    if (!firstBlob && shot.imageAssetId && !panelFrame(shot.imageAssetId)) {
       firstBlob = await tryLoadRefImageBlob(shot.imageAssetId)
     }
     if (!firstBlob) {
@@ -1848,7 +1861,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     }
     if (!lastBlob && chainFl2va) {
       // 다음 샷 이미지나 이미 연결한 다음 샷의 시작 프레임을 끝 프레임으로 쓸 수 있다.
-      const tailId = nextShot?.imageAssetId || nextShot?.firstFrameAssetId
+      const tailId = [nextShot?.imageAssetId, nextShot?.firstFrameAssetId].find((id) => id && !panelFrame(id))
       if (tailId) lastBlob = await tryLoadRefImageBlob(tailId)
     }
     if (!lastBlob) {
@@ -3281,6 +3294,7 @@ export async function generateFreeformVideo(
   const resumingLtx = isLtxTask(node.data.videoTaskId)
   if (resumingLtx || (normalizeVideoGenModel(node.data.videoModel) === 'h3' && isLtxProfile(profile))) {
     const ids = resolvedCanvasReferenceAssetIds(p, node)
+    if (!resumingLtx) requireSingleFrames(node.data.firstFrameAssetId || ids[0], node.data.lastFrameAssetId)
     const ltxAspect = ltxGenerationAspect(canvasNodeAspect(node, p.settings.aspectRatio))
     if (!resumingLtx && !ltxAspect) throw new Error(translate('ltx.aspect'))
     const aspectRatio = ltxAspect ?? '16:9'
@@ -3636,7 +3650,7 @@ export async function generateMissingPropSheets(onProgress?: (msg: string) => vo
   await mapPool(props, 3, (id) => runCanvasNode(id, (_nid, msg) => onProgress?.(msg), signal))
 }
 
-function usesLtxShotVideo(shot: Shot) {
+export function usesLtxShotVideo(shot: Shot) {
   return isLtxTask(shot.videoTaskId) || (canvasVideoModelForShot(shot) === 'h3' &&
     isLtxProfile(videoProfileById(canvasVideoNodeForShot(shot)?.data.videoProfileId || shot.videoProfileId)))
 }
