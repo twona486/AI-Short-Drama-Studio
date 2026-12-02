@@ -1,6 +1,6 @@
 import { dialogueLanguage } from '../src/utils/dialogueLanguage'
 import {
-  ELEVENLABS_MODELS, type ElevenLabsSpeechRequest,
+  ELEVENLABS_MODELS, ELEVENLABS_MUSIC_MODEL, MUSIC_MIN_SECONDS, MUSIC_MAX_SECONDS, MUSIC_PROMPT_LIMIT, type ElevenLabsSpeechRequest,
   type ElevenLabsError, type ElevenLabsOperation, type ElevenLabsReply
 } from '../src/services/ai/elevenLabsTts'
 import { pcm16ToWav } from './pcm-wav'
@@ -24,7 +24,7 @@ interface RawVoice {
 export async function requestElevenLabs(
   apiKey: string, operation: ElevenLabsOperation, signal: AbortSignal
 ): Promise<ElevenLabsReply> {
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(operation?.kind === "music" ? 600_000 : 120_000)])
   class RequestError extends Error {
     constructor(readonly reply: ElevenLabsError) {
       super(reply.kind)
@@ -111,6 +111,22 @@ export async function requestElevenLabs(
           throw new RequestError({ kind: 'invalidResponse' })
         }
         return { kind: 'addVoice', voice: result.voice_id }
+      }
+      case "music": {
+        const { prompt, durationMs } = operation
+        if (typeof prompt !== "string" || !prompt.trim() || prompt.length > MUSIC_PROMPT_LIMIT ||
+            !Number.isInteger(durationMs) || durationMs < MUSIC_MIN_SECONDS * 1000 || durationMs > MUSIC_MAX_SECONDS * 1000) {
+          throw new RequestError({ kind: "invalidRequest" })
+        }
+        const response = await request("/v1/music?output_format=mp3_44100_128", {
+          prompt: prompt.trim(), model_id: ELEVENLABS_MUSIC_MODEL, music_length_ms: durationMs, force_instrumental: true
+        })
+        const audio = new Uint8Array(await response.arrayBuffer())
+        if (!audio.length || !response.headers.get("content-type")?.startsWith("audio/")) {
+          throw new RequestError({ kind: "invalidResponse" })
+        }
+        const cost = response.headers.get("character-cost")
+        return { kind: "music", audio, credits: cost ? Number(cost) : undefined }
       }
       case 'speech': {
         const { model, voice, text, previousText, nextText } = operation

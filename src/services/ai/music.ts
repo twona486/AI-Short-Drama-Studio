@@ -12,6 +12,9 @@
 
 import { t as translate } from '@/i18n'
 import { getAIMode, callLLM } from './client'
+import { elevenLabsRequest } from "./elevenLabsDesktop"
+import { ELEVENLABS_MUSIC_MODEL, MUSIC_MIN_SECONDS } from "./elevenLabsTts"
+import { captureGenerationCost } from "./generationCosts"
 import { getMusicConfig } from './runtime'
 import type { Project, VisualStyle } from '@/types'
 
@@ -219,6 +222,27 @@ async function realMinimaxMusic(prompt: string, model: string): Promise<MusicGen
   return { blob, mimeType: blob.type, prompt, model }
 }
 
+export function estimateMusic(duration: number) {
+  const cfg = musicConfig()
+  return cfg.elevenLabs
+    ? { service: "ElevenLabs", model: ELEVENLABS_MUSIC_MODEL, usd: Math.max(MUSIC_MIN_SECONDS, duration) * 0.15 / 60 }
+    : { service: "MiniMax", model: cfg.model, usd: null }
+}
+
+export async function draftSceneMusicPrompt(scene: string, directions: string[], duration: number) {
+  const result = await callLLM({
+    messages: [
+      { role: 'system', content: 'Write only an English prompt for a short instrumental drama underscore. Describe the emotional arc, key or mode, instruments, tempo, and dynamics. Leave space for dialogue. Do not quote dialogue or refer to existing songs or artists.' },
+      { role: 'user', content: JSON.stringify({ scene, directions, durationSeconds: duration }) }
+    ],
+    temperature: 0.5,
+    maxTokens: 400
+  })
+  const prompt = result.content.trim()
+  if (!prompt) throw new Error(translate('musicTrack.emptyPrompt'))
+  return prompt
+}
+
 export async function generateMusic(input: MusicGenInput): Promise<MusicGenOutput> {
   const prompt = input.prompt.trim()
   if (!prompt) throw new Error('배경음악 프롬프트가 없습니다.')
@@ -229,7 +253,19 @@ export async function generateMusic(input: MusicGenInput): Promise<MusicGenOutpu
     return { blob, mimeType: blob.type, prompt, model: 'mock-music' }
   }
 
-  const preferred = musicConfig().model
+  const cfg = musicConfig()
+  const duration = input.duration ?? 24
+  if (cfg.elevenLabs) {
+    const record = captureGenerationCost(estimateMusic(duration))
+    const { audio } = await elevenLabsRequest(cfg.encryptedKey ?? "", {
+      kind: "music", prompt, durationMs: Math.round(Math.max(MUSIC_MIN_SECONDS, duration) * 1000)
+    })
+    await record()
+    const blob = new Blob([new Uint8Array(audio)], { type: "audio/mpeg" })
+    return { blob, mimeType: blob.type, prompt, model: ELEVENLABS_MUSIC_MODEL }
+  }
+
+  const preferred = cfg.model
   const models = [...new Set([preferred, 'music-3.0', 'music-3.0-free'])]
   const errors: string[] = []
   for (const model of models) {

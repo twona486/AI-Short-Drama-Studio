@@ -1,4 +1,4 @@
-import { ELEVENLABS_BASE_URL, ELEVENLABS_MODELS, isElevenLabsTts } from './elevenLabsTts'
+import { ELEVENLABS_MUSIC_MODEL, ELEVENLABS_BASE_URL, ELEVENLABS_MODELS, isElevenLabsTts } from './elevenLabsTts'
 /** 개발 기본값은 Vite .env에서 읽으며 설치 빌드에는 포함하지 않는다. */
 
 import { isOfficialOpenAiUrl, OPENAI_TTS_DEFAULT_VOICE, OPENAI_TTS_MODELS } from './openAiTts'
@@ -91,9 +91,9 @@ export function envDefaults() {
       workflowId: envStr('VITE_VIDEO_WORKFLOW_ID')
     },
     music: {
-      baseUrl: envStr('VITE_MUSIC_BASE_URL'),
+      baseUrl: envStr('VITE_MUSIC_BASE_URL', ELEVENLABS_BASE_URL),
       apiKey: envStr('VITE_MUSIC_API_KEY'),
-      model: envStr('VITE_MUSIC_MODEL')
+      model: envStr('VITE_MUSIC_MODEL', ELEVENLABS_MUSIC_MODEL)
     }
   }
 }
