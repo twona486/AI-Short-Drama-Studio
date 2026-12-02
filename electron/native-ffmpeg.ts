@@ -9,12 +9,12 @@ import type { IpcMain, WebContents } from 'electron'
 const shellFreeExec = promisify(execFile)
 const chunkSize = 8 * 1024 * 1024
 const mediaFormats = 'mov,matroska,webm,wav,mp3,aac,ogg,flac,image2,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,gif,avi,mpegts'
-const fileName = /^(?:(?:clip_\d+(?:_[a-z]+)*|silence|bgm|cap_\d+|concated|with_bgm|final|with_caption)\.(?:mp4|webm|mov|wav|mp3|png|jpg|webp|gif)|esrgan-frame-\d{7}\.(?:png|jpg)|list\.txt)$/
-const stagedFileName = /^(?:(?:clip_\d+(?:_in|(?:_finished)?_speech)|silence|bgm|cap_\d+)\.[a-z0-9]+|esrgan-frame-\d{7}\.jpg|list\.txt)$/
+const fileName = /^(?:(?:clip_\d+(?:_[a-z]+)*|silence|bgm|music_\d+|cap_\d+|concated|with_bgm|with_music|final|with_caption)\.(?:mp4|webm|mov|wav|mp3|png|jpg|webp|gif)|esrgan-frame-\d{7}\.(?:png|jpg)|list\.txt)$/
+const stagedFileName = /^(?:(?:clip_\d+(?:_in|(?:_finished)?_speech)|silence|bgm|music_\d+|cap_\d+)\.[a-z0-9]+|esrgan-frame-\d{7}\.jpg|list\.txt)$/
 const concatList = /^file 'clip_\d+(?:_finished|_vo|_fade)?\.mp4'(?:\nfile 'clip_\d+(?:_finished|_vo|_fade)?\.mp4')*$/
 const framePattern = /^esrgan-frame-%07d\.(?:png|jpg)$/
 const number = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i
-const filters = /^(?:setpts|scale|pad|setsar|fps|format|fade|volume|aresample|aformat|anull|atempo|atrim|apad|asetpts|afade|adelay|amix|overlay)(?:=|$)/
+const filters = /^(?:setpts|scale|pad|setsar|fps|format|fade|volume|aresample|aformat|anull|atempo|atrim|apad|asetpts|afade|adelay|amix|alimiter|overlay)(?:=|$)/
 const cropFilter = /^crop=[1-9]\d*:[1-9]\d*:\(iw-ow\)\/2:\(ih-oh\)\*(?:0\.\d{6}|1\.000000)$/
 const flags = new Set(['-y', '-shortest', '-an'])
 const values: Record<string, RegExp> = {
@@ -30,7 +30,11 @@ const values: Record<string, RegExp> = {
 function validFilterGraph(graph: string) {
   // Only the filters emitted by the export pipeline are permitted. None opens files.
   if (!/^[\w=+*.:,';()[\]/?|-]+$/.test(graph)) return false
-  const withoutExpressions = graph.replace(/'between\(t,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?\)'/g, '1')
+  const duckWindow = String.raw`clip\(min\(\(t-\(-?\d+\.\d{3}\)\)\/0\.12,\(\d+\.\d{3}-t\)\/0\.24\),0,1\)`
+  const musicVolume = new RegExp(String.raw`volume='(\d+(?:\.\d+)?(?:e-\d+)?)(?:\*\(1-0\.45\*clip\(${duckWindow}(?:\+${duckWindow})*,0,1\)\))?':eval=frame`, 'g')
+  const withoutExpressions = graph
+    .replace(/'between\(t,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?\)'/g, '1')
+    .replace(musicVolume, 'volume=$1')
   return withoutExpressions.split(/[,;]/).every((filter) => {
     const body = filter.replace(/^(?:\[[\w:]+\])+/, '')
     return cropFilter.test(body) || filters.test(body) && !body.includes("'")
@@ -40,6 +44,13 @@ function validFilterGraph(graph: string) {
 export function nativeArgs(args: unknown): string[] {
   if (!Array.isArray(args) || args.length < 3 || !args.every((arg) => typeof arg === 'string')) {
     throw new Error('Invalid export command')
+  }
+  const musicInput = args[2]
+  if (args.length === 10 && typeof musicInput === 'string' && /^music_\d+\./.test(musicInput) &&
+      fileName.test(musicInput) &&
+      args.join('\n') === ['-nostats', '-i', musicInput, '-map', '0:a:0', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-'].join('\n')) {
+    return ['-hide_banner', '-nostdin', '-nostats', '-protocol_whitelist', 'file',
+      '-format_whitelist', mediaFormats, '-threads', '2', ...args.slice(1)]
   }
   const output = args.at(-1)!
   if ((!fileName.test(output) && !framePattern.test(output)) || output === 'list.txt') {

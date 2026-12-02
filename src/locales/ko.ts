@@ -1,4 +1,24 @@
 export default {
+  musicTrack: {
+    "title": "배경음 만들기",
+    "connection": "ElevenLabs 더빙 키를 음악 생성에도 사용해요. 키에 Eleven Music 권한을 켜 주세요.",
+    "useConnection": "음악 연결을 ElevenLabs로 바꾸기",
+    "normalizeLoudness": "곡마다 음량을 맞춰요",
+    "normalizeFailed": "배경음 음량을 분석할 수 없습니다. 오디오 파일을 확인해 주세요.",
+    "range": "음악 구간",
+    "custom": "직접 입력",
+    "draft": "장면에서 프롬프트 만들기",
+    "prompt": "영어 음악 프롬프트",
+    "working": "작업하고 있어요…",
+    "generate": "생성하고 타임라인에 넣기",
+    "fadeIn": "페이드 인(초)",
+    "fadeOut": "페이드 아웃(초)",
+    "duck": "대사가 있는 샷에서 음악을 줄여요",
+    "emptyPrompt": "프롬프트가 비어 있습니다. 영어 프롬프트를 입력해 주세요.",
+    "draftFailed": "장면 프롬프트를 만들지 못했습니다. 연결을 확인하거나 직접 입력해 주세요.",
+    "generateFailed": "배경음을 만들지 못했습니다. {message}",
+    "missingAsset": "배경음 파일을 찾을 수 없습니다. 편집에서 파일을 확인해 주세요."
+  },
   "generationCost": {
     "local": "로컬 생성(API 비용 없음)",
     "estimate": "예상 약 {amount}",
@@ -1114,7 +1134,7 @@ export default {
     "localMusic": "로컬 음악",
     "localVideo": "로컬 영상",
     "music": "음악",
-    "musicAdded": "음악 트랙에 배경 음악을 추가했습니다. 원하는 위치와 길이로 맞춰 보십시오.",
+    "musicAdded": "음악 트랙에 배경음을 추가했습니다. 위치와 길이를 조정해 주세요.",
     "musicInPoint": "음악 시작점 (초)",
     "musicSelected": "배경 음악 선택됨",
     "musicTrack": "음악 트랙",

@@ -1,6 +1,26 @@
 import ko from './ko'
 
 export default {
+  musicTrack: {
+    "title": "生成背景音乐",
+    "connection": "使用设置中的 ElevenLabs 配音密钥。请为密钥开启 Eleven Music 权限。",
+    "useConnection": "将音乐连接切换为 ElevenLabs",
+    "normalizeLoudness": "统一每首曲目的响度",
+    "normalizeFailed": "无法分析背景音乐响度。请检查音频文件。",
+    "range": "音乐区间",
+    "custom": "手动输入",
+    "draft": "根据场景起草提示词",
+    "prompt": "英文音乐提示词",
+    "working": "正在处理…",
+    "generate": "生成并添加到时间线",
+    "fadeIn": "淡入（秒）",
+    "fadeOut": "淡出（秒）",
+    "duck": "有对白的镜头降低音乐音量",
+    "emptyPrompt": "提示词为空。请输入英文提示词。",
+    "draftFailed": "无法起草提示词。请检查连接或手动输入。",
+    "generateFailed": "无法生成背景音乐。{message}",
+    "missingAsset": "找不到背景音乐文件。请在编辑页面检查文件。"
+  },
   "generationCost": {
     "local": "本地生成（无 API 费用）",
     "estimate": "预计约 {amount}",
@@ -855,7 +875,7 @@ export default {
     "localMusic": "本地音乐",
     "localVideo": "本地视频",
     "music": "音乐",
-    "musicAdded": "背景音乐已投入音乐轨，可调整位置和长度",
+    "musicAdded": "已将背景音乐添加到音乐轨。请按需调整位置和长度。",
     "musicInPoint": "音乐入点（秒）",
     "musicSelected": "已选择背景音乐",
     "musicTrack": "音乐轨",

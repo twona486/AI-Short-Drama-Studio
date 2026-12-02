@@ -118,6 +118,7 @@ const usedAssetIds = computed(() => {
     for (const id of s.audioHistoryIds ?? []) ids.add(id)
   }
   for (const id of script.value?.referenceAssetIds ?? []) ids.add(id)
+  for (const clip of project.current?.musicClips ?? []) ids.add(clip.assetId)
   if (project.current?.bgmAssetId) ids.add(project.current.bgmAssetId)
   return ids
 })

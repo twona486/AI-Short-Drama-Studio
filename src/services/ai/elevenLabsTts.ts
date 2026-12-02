@@ -85,7 +85,13 @@ export interface ElevenLabsSpeechRequest {
   next_text?: string
 }
 
+export const ELEVENLABS_MUSIC_MODEL = "music_v2_5"
+export const MUSIC_MIN_SECONDS = 3
+export const MUSIC_MAX_SECONDS = 600
+export const MUSIC_PROMPT_LIMIT = 2000
+
 export type ElevenLabsOperation =
+  | { kind: "music"; prompt: string; durationMs: number }
   | { kind: 'connection'; model: string; language?: DialogueLanguage }
   | { kind: 'voices'; source: 'account' | 'library'; search: string; cursor?: string; language?: DialogueLanguage }
   | { kind: 'addVoice'; voice: string; publicUserId: string; name: string }
@@ -98,6 +104,7 @@ export interface ElevenLabsRequest {
 }
 
 export type ElevenLabsReply =
+  | { kind: "music"; audio: Uint8Array; credits?: number }
   | { kind: 'connection'; creditsRemaining?: number }
   | { kind: 'voices'; voices: ElevenLabsVoice[]; next?: string }
   | { kind: 'addVoice'; voice: string }

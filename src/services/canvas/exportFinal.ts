@@ -1,3 +1,4 @@
+import { loadMusicClips } from '@/services/ffmpeg/musicMix'
 /**
  * 캔버스에서 최종 영상을 합성한다.
  */
@@ -95,6 +96,8 @@ export async function generateFinalCut(
     bgmBlob = await assets.getBlob(p.bgmAssetId)
   }
 
+  const music = await loadMusicClips(p, id => assets.getBlob(id))
+
   const isSpeech = p.pipelineMode === 'smart-speech'
   const voiceoverAudioMap = new Map<string, Blob>()
   const sourceAudioMap = new Map<string, boolean>()
@@ -164,6 +167,7 @@ export async function generateFinalCut(
     captionHighlight: p.settings.captionHighlight,
     captionHighlightColor: p.settings.captionHighlightColor,
     captionHighlightScale: p.settings.captionHighlightScale,
+    music,
     bgm: bgmBlob,
     bgmVolume: p.settings.bgmVolume,
     bgmStartTime: p.bgmClip?.startTime,

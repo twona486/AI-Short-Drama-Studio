@@ -443,6 +443,14 @@ export interface AudioTimelineClip {
   volume: number
 }
 
+export interface MusicTimelineClip extends AudioTimelineClip {
+  id: ID
+  fadeIn: number
+  fadeOut: number
+  duck: boolean
+  normalizeLoudness?: boolean
+}
+
 export interface TextOverlay {
   id: ID
   text: string
@@ -580,6 +588,7 @@ export interface Project {
   bgmAssetId?: ID
   /** 간편 편집기의 음악 트랙 클립. */
   bgmClip?: AudioTimelineClip
+  musicClips?: MusicTimelineClip[]
   /** 간편 편집기에서 스타일과 구간을 따로 지정할 수 있는 텍스트 블록. */
   textOverlays?: TextOverlay[]
   /** 배경 음악 생성 프롬프트. */

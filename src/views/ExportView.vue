@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadMusicClips } from '@/services/ffmpeg/musicMix'
 import { t as translate } from '@/i18n'
 
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -179,6 +180,8 @@ async function doExport() {
       bgmBlob = await assets.getBlob(project.current.bgmAssetId)
     }
 
+    const music = await loadMusicClips(project.current, id => assets.getBlob(id))
+
     const digitalHuman = isDigitalHuman.value
     const voiceoverAudioMap = new Map<string, Blob>()
     const sourceAudioMap = new Map<string, boolean>()
@@ -230,6 +233,7 @@ async function doExport() {
       captionHighlight: project.current.settings.captionHighlight,
       captionHighlightColor: project.current.settings.captionHighlightColor,
       captionHighlightScale: project.current.settings.captionHighlightScale,
+      music,
       bgm: bgmBlob,
       bgmVolume: project.current.settings.bgmVolume,
       bgmStartTime: project.current.bgmClip?.startTime,

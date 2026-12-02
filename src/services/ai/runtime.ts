@@ -179,8 +179,16 @@ export function getVideoConfig(profileId?: string) {
 
 export function getMusicConfig() {
   const d = envDefaults().music
-  const s = pick()?.music
+  const settings = pick()
+  const s = settings?.music
+  const baseUrl = (s?.baseUrl || d.baseUrl).replace(/\/+$/, "")
+  const activeTts = settings?.tts
+  const elevenLabsProfiles = settings?.ttsProfiles.filter(profile => isElevenLabsTts(profile)) ?? []
+  const encryptedKey = activeTts && isElevenLabsTts(activeTts) && activeTts.encryptedElevenLabsKey ||
+    elevenLabsProfiles.find(profile => profile.encryptedElevenLabsKey)?.encryptedElevenLabsKey
   return {
+    elevenLabs: isElevenLabsTts({ baseUrl }),
+    encryptedKey,
     baseUrl: (s?.baseUrl || d.baseUrl).replace(/\/+$/, ''),
     apiKey: s?.apiKey || d.apiKey,
     model: s?.model || d.model

@@ -9,7 +9,12 @@ import AssetPicker from '@/components/common/AssetPicker.vue'
 import TimelineView from '@/components/timeline/TimelineView.vue'
 import EditIcon from '@/components/edit/EditIcon.vue'
 import ThemeToggle from '@/components/common/ThemeToggle.vue'
-import type { AspectRatio, AudioTimelineClip, Shot, TextOverlay, TimelineClip, TransitionType } from '@/types'
+import type { AspectRatio, MusicTimelineClip, Shot, TextOverlay, TimelineClip, TransitionType } from '@/types'
+import { draftSceneMusicPrompt, estimateMusic, generateMusic } from '@/services/ai/music'
+import { generationEstimateLabel } from '@/services/ai/generationCosts'
+import { MUSIC_MIN_SECONDS, MUSIC_MAX_SECONDS, MUSIC_PROMPT_LIMIT } from '@/services/ai/elevenLabsTts'
+import { getMusicConfig } from '@/services/ai/runtime'
+import { DEFAULT_MUSIC_VOLUME } from '@/services/ffmpeg/musicLoudness'
 import { buildTimelineFromShots, clipAudioSelection, timelineClipAssetId } from '@/utils/timeline'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 import { ASPECT_PRESETS, aspectToSize } from '@/utils/aspect'
@@ -179,10 +184,88 @@ const showCropControl = computed(() => selectedClip.value?.id === previewClip.va
 const cropAtRisk = computed(() => previewCrop.value && cinemaCropRisk(previewCrop.value, previewCropY.value))
 
 const isDigitalHuman = computed(() => isDigitalHumanSpeechProject(project.current))
-const bgmName = computed(() => {
-  const id = project.current?.bgmAssetId
-  return id ? assets.getMeta(id)?.filename || translate('edit.musicSelected') : translate('edit.noMusic')
+const musicPrompt = ref('')
+const musicRange = ref('')
+const musicStart = ref(0)
+const musicDuration = ref(12)
+const musicBusy = ref(false)
+const musicConnection = computed(getMusicConfig)
+const musicCost = computed(() => generationEstimateLabel([estimateMusic(musicDuration.value)]))
+const musicRanges = computed(() => {
+  let cursor = 0
+  const ranges: { id: string; sceneId?: string; name: string; start: number; duration: number; shots: Shot[] }[] = []
+  for (const clip of timeline.value.filter(item => item.enabled)) {
+    const shot = project.current?.shots.find(item => item.id === clip.shotId)
+    const scene = project.current?.scenes?.find(item => item.id === shot?.sceneId)
+    const last = ranges.at(-1)
+    if (last && scene && last.sceneId === scene.id) {
+      last.duration += clip.duration
+      if (shot) last.shots.push(shot)
+    } else {
+      ranges.push({ id: clip.id, sceneId: scene?.id, name: scene?.name || shot?.title || clip.label || '',
+        start: cursor, duration: clip.duration, shots: shot ? [shot] : [] })
+    }
+    cursor += clip.duration
+  }
+  return ranges
 })
+const musicClips = computed<MusicTimelineClip[]>(() => {
+  const p = project.current
+  if (!p) return []
+  if (p.musicClips) return p.musicClips
+  const legacy = p.bgmClip ?? (p.bgmAssetId ? {
+    assetId: p.bgmAssetId, startTime: 0, sourceIn: 0, duration: Number(totalDuration.value) || 5,
+    volume: p.settings.bgmVolume ?? 0.22
+  } : undefined)
+  return legacy ? [{ ...legacy, id: 'legacy', fadeIn: 0.6, fadeOut: 1.2, duck: false }] : []
+})
+const musicLabels = computed(() => musicClips.value.map(clip => ({
+  ...clip, name: assets.getMeta(clip.assetId)?.filename || translate('edit.musicSelected')
+})))
+
+function selectMusicRange() {
+  const range = musicRanges.value.find(item => item.id === musicRange.value)
+  if (range) {
+    musicStart.value = range.start
+    musicDuration.value = range.duration
+  }
+}
+
+async function draftMusic() {
+  const range = musicRanges.value.find(item => item.id === musicRange.value)
+  if (!range || musicBusy.value) return
+  musicBusy.value = true
+  try {
+    const scene = project.current?.scenes?.find(item => item.id === range.sceneId)
+    musicPrompt.value = await draftSceneMusicPrompt([range.name, scene?.description].filter(Boolean).join(' — '),
+      range.shots.map(shot => [shot.title, shot.purpose, shot.performanceDirection].filter(Boolean).join(' — ')), range.duration)
+  } catch {
+    toast.error(translate('musicTrack.draftFailed'))
+  } finally {
+    musicBusy.value = false
+  }
+}
+
+async function composeMusic() {
+  const current = project.current
+  const duration = musicDuration.value
+  const start = musicStart.value
+  if (!current || musicBusy.value || !musicPrompt.value.trim() || !Number.isFinite(start) || start < 0 ||
+      !Number.isFinite(duration) || duration <= 0 || duration > MUSIC_MAX_SECONDS) return
+  musicBusy.value = true
+  try {
+    const result = await generateMusic({ prompt: musicPrompt.value, duration: Math.max(MUSIC_MIN_SECONDS, duration) })
+    const scene = musicRanges.value.find(item => item.id === musicRange.value)?.name
+    const asset = await assets.add(result.blob, 'audio', 'ai-generated', {
+      filename: `${scene || translate('musicTrack.title')}.mp3`, projectId: current.id
+    })
+    if (project.current?.id === current.id) addMusicClip(asset.id, start, duration)
+  } catch (error) {
+    toast.error(translate('musicTrack.generateFailed', { message: error instanceof Error ? error.message : String(error) }))
+  } finally {
+    musicBusy.value = false
+  }
+}
 const textOverlays = computed(() => project.current?.textOverlays || [])
 const selectedText = computed(() => textOverlays.value.find((item) => item.id === selectedTextId.value) || null)
 const activeTexts = computed(() => textOverlays.value.filter((item) => playhead.value >= item.startTime && playhead.value <= item.startTime + item.duration))
@@ -512,28 +595,41 @@ async function importVideos() {
   }
 }
 
+function addMusicClip(assetId: string, startTime: number, duration: number) {
+  if (!Number.isFinite(startTime) || !Number.isFinite(duration) || startTime < 0 || duration <= 0) return
+  project.setMusicClips([...musicClips.value, {
+    id: crypto.randomUUID(), assetId, startTime, duration, sourceIn: 0,
+    volume: DEFAULT_MUSIC_VOLUME, fadeIn: 0.6, fadeOut: 1.2, duck: true, normalizeLoudness: true
+  }])
+  toast.success(translate("edit.musicAdded"))
+}
+
 function chooseBgm(ids: string[]) {
   const assetId = ids[0]
   if (!assetId) return
   const meta = assets.getMeta(assetId)
-  const audioDuration = meta && 'duration' in meta ? Number(meta.duration) : 0
-  const total = Number(totalDuration.value) || audioDuration || 5
-  project.setBgmClip({
-    assetId,
-    startTime: 0,
-    sourceIn: 0,
-    duration: Math.max(0.5, Math.min(audioDuration || total, total)),
-    volume: project.current?.settings.bgmVolume ?? 0.25
-  })
-  toast.success(translate('edit.musicAdded'))
+  const audioDuration = meta?.kind === "audio" ? meta.duration : 0
+  addMusicClip(assetId, musicStart.value, Math.min(audioDuration || Infinity, musicDuration.value))
 }
 
-function updateBgmClip(patch: Partial<AudioTimelineClip>) {
-  const clip = project.current?.bgmClip
-  if (!clip) return
-  const next = { ...clip, ...patch }
-  project.setBgmClip(next)
-  if (patch.volume != null) project.setSettings({ bgmVolume: patch.volume })
+const musicFields = [
+  { key: "startTime", label: "edit.startSeconds", max: Infinity },
+  { key: "duration", label: "edit.lengthSeconds", max: Infinity },
+  { key: "sourceIn", label: "edit.musicInPoint", max: Infinity },
+  { key: "volume", label: "editTimeline.volume", max: 1 },
+  { key: "fadeIn", label: "musicTrack.fadeIn", max: Infinity },
+  { key: "fadeOut", label: "musicTrack.fadeOut", max: Infinity }
+] as const
+
+function updateMusicNumber(id: string, field: typeof musicFields[number], raw: string) {
+  const value = Number(raw)
+  if (Number.isFinite(value)) {
+    updateMusicClip(id, { [field.key]: Math.max(field.key === "duration" ? 0.1 : 0, Math.min(value, field.max)) })
+  }
+}
+
+function updateMusicClip(id: string, patch: Partial<MusicTimelineClip>) {
+  project.setMusicClips(musicClips.value.map(clip => clip.id === id ? { ...clip, ...patch } : clip))
 }
 
 function addTextOverlay() {
@@ -774,7 +870,7 @@ const totalDuration = computed(() =>
 
 const timelineEnd = computed(() => {
   const ends = timeline.value.map((clip) => clip.startTime + clip.duration)
-  if (project.current?.bgmClip) ends.push(project.current.bgmClip.startTime + project.current.bgmClip.duration)
+  for (const clip of musicClips.value) ends.push(clip.startTime + clip.duration)
   for (const item of textOverlays.value) ends.push(item.startTime + item.duration)
   return ends.length ? Math.max(...ends) : 0
 })
@@ -1038,16 +1134,43 @@ function goBack() {
             <button type="button" @click="openBgmPicker">{{ $t('editTimeline.chooseMusic') }}</button>
             <button type="button" :disabled="importingAudio" @click="importBgm">{{ importingAudio ? $t('edit.importing') : $t('edit.localMusic') }}</button>
           </div>
-          <p class="hint">{{ $t('editTimeline.musicHint') }}</p>
           <div class="audio-card">
-            <strong>{{ bgmName }}</strong>
-            <template v-if="project.current?.bgmClip">
-              <label>{{ $t('edit.startSeconds') }}<input type="number" min="0" step="0.1" :value="project.current.bgmClip.startTime" @change="updateBgmClip({ startTime: Number(($event.target as HTMLInputElement).value) })" /></label>
-              <label>{{ $t('edit.lengthSeconds') }}<input type="number" min="0.5" step="0.1" :value="project.current.bgmClip.duration" @change="updateBgmClip({ duration: Number(($event.target as HTMLInputElement).value) })" /></label>
-              <label>{{ $t('edit.musicInPoint') }}<input type="number" min="0" step="0.1" :value="project.current.bgmClip.sourceIn" @change="updateBgmClip({ sourceIn: Number(($event.target as HTMLInputElement).value) })" /></label>
-              <label>{{ $t('editTimeline.volume') }} {{ Math.round(project.current.bgmClip.volume * 100) }}%<input type="range" min="0" max="1" step="0.05" :value="project.current.bgmClip.volume" @input="updateBgmClip({ volume: Number(($event.target as HTMLInputElement).value) })" /></label>
-              <button type="button" class="danger" @click="project.setBgmClip(undefined)">{{ $t('editTimeline.removeMusic') }}</button>
-            </template>
+            <strong>{{ $t("musicTrack.title") }}</strong>
+            <p class="hint">{{ $t("musicTrack.connection") }}</p>
+            <label>{{ $t("musicTrack.range") }}
+              <select v-model="musicRange" @change="selectMusicRange">
+                <option value="">{{ $t("musicTrack.custom") }}</option>
+                <option v-for="range in musicRanges" :key="range.id" :value="range.id">
+                  {{ timecode(range.start) }} · {{ range.name }}
+                </option>
+              </select>
+            </label>
+            <label>{{ $t("edit.startSeconds") }}<input v-model.number="musicStart" type="number" min="0" step="0.1" /></label>
+            <label>{{ $t("edit.lengthSeconds") }}<input v-model.number="musicDuration" type="number" min="0.1" :max="MUSIC_MAX_SECONDS" step="0.1" /></label>
+            <button type="button" :disabled="!musicRange || musicBusy" @click="draftMusic">{{ $t("musicTrack.draft") }}</button>
+            <label>{{ $t("musicTrack.prompt") }}
+              <textarea v-model="musicPrompt" :maxlength="MUSIC_PROMPT_LIMIT" rows="4" />
+            </label>
+            <p class="hint">{{ musicCost }}</p>
+            <button type="button" :disabled="musicBusy || !musicPrompt.trim() || (musicConnection.elevenLabs && !musicConnection.encryptedKey)" @click="composeMusic">
+              {{ $t(musicBusy ? "musicTrack.working" : "musicTrack.generate") }}
+            </button>
+          </div>
+          <div v-for="clip in musicLabels" :key="clip.id" class="audio-card">
+            <strong>{{ clip.name }}</strong>
+            <label v-for="field in musicFields" :key="field.key">{{ $t(field.label) }}
+              <input type="number" min="0" :max="Number.isFinite(field.max) ? field.max : undefined"
+                step="0.05" :value="clip[field.key]" @change="updateMusicNumber(clip.id, field, ($event.target as HTMLInputElement).value)" />
+            </label>
+            <label>{{ $t("musicTrack.duck") }}
+              <input type="checkbox" :checked="clip.duck" @change="updateMusicClip(clip.id, { duck: ($event.target as HTMLInputElement).checked })" />
+            </label>
+            <label>{{ $t("musicTrack.normalizeLoudness") }}
+              <input type="checkbox" :checked="clip.normalizeLoudness" @change="updateMusicClip(clip.id, { normalizeLoudness: ($event.target as HTMLInputElement).checked })" />
+            </label>
+            <button type="button" class="danger" @click="project.setMusicClips(musicClips.filter(item => item.id !== clip.id))">
+              {{ $t("editTimeline.removeMusic") }}
+            </button>
           </div>
         </div>
         <div v-else class="ml-body">
@@ -1166,7 +1289,7 @@ function goBack() {
             :texts="textOverlays"
             :selected-text-id="selectedTextId"
             :voices="voiceClips"
-            :bgm="project.current?.bgmClip ? { name: bgmName, startTime: project.current.bgmClip.startTime, duration: project.current.bgmClip.duration } : null"
+            :bgm="musicLabels"
             @select="focusClip"
             @select-text="focusText"
             @focus-audio="mediaTab = 'audio'"
