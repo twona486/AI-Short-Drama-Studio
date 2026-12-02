@@ -5,6 +5,8 @@ export default {
     "title": "生成背景音乐",
     "connection": "使用设置中的 ElevenLabs 配音密钥。请为密钥开启 Eleven Music 权限。",
     "useConnection": "将音乐连接切换为 ElevenLabs",
+    "normalizeLoudness": "统一每首曲目的响度",
+    "normalizeFailed": "无法分析背景音乐响度。请检查音频文件。",
     "range": "音乐区间",
     "custom": "手动输入",
     "draft": "根据场景起草提示词",

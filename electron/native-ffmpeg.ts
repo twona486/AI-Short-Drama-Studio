@@ -31,7 +31,7 @@ function validFilterGraph(graph: string) {
   // Only the filters emitted by the export pipeline are permitted. None opens files.
   if (!/^[\w=+*.:,';()[\]/?|-]+$/.test(graph)) return false
   const duckWindow = String.raw`clip\(min\(\(t-\(-?\d+\.\d{3}\)\)\/0\.12,\(\d+\.\d{3}-t\)\/0\.24\),0,1\)`
-  const musicVolume = new RegExp(String.raw`volume='(\d+(?:\.\d+)?(?:e-\d+)?)(?:\*\(1-0\.72\*clip\(${duckWindow}(?:\+${duckWindow})*,0,1\)\))?':eval=frame`, 'g')
+  const musicVolume = new RegExp(String.raw`volume='(\d+(?:\.\d+)?(?:e-\d+)?)(?:\*\(1-0\.45\*clip\(${duckWindow}(?:\+${duckWindow})*,0,1\)\))?':eval=frame`, 'g')
   const withoutExpressions = graph
     .replace(/'between\(t,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?\)'/g, '1')
     .replace(musicVolume, 'volume=$1')
@@ -44,6 +44,13 @@ function validFilterGraph(graph: string) {
 export function nativeArgs(args: unknown): string[] {
   if (!Array.isArray(args) || args.length < 3 || !args.every((arg) => typeof arg === 'string')) {
     throw new Error('Invalid export command')
+  }
+  const musicInput = args[2]
+  if (args.length === 10 && typeof musicInput === 'string' && /^music_\d+\./.test(musicInput) &&
+      fileName.test(musicInput) &&
+      args.join('\n') === ['-nostats', '-i', musicInput, '-map', '0:a:0', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-'].join('\n')) {
+    return ['-hide_banner', '-nostdin', '-nostats', '-protocol_whitelist', 'file',
+      '-format_whitelist', mediaFormats, '-threads', '2', ...args.slice(1)]
   }
   const output = args.at(-1)!
   if ((!fileName.test(output) && !framePattern.test(output)) || output === 'list.txt') {

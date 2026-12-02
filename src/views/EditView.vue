@@ -14,6 +14,7 @@ import { draftSceneMusicPrompt, estimateMusic, generateMusic } from '@/services/
 import { generationEstimateLabel } from '@/services/ai/generationCosts'
 import { MUSIC_MIN_SECONDS, MUSIC_MAX_SECONDS, MUSIC_PROMPT_LIMIT } from '@/services/ai/elevenLabsTts'
 import { getMusicConfig } from '@/services/ai/runtime'
+import { DEFAULT_MUSIC_VOLUME } from '@/services/ffmpeg/musicLoudness'
 import { buildTimelineFromShots, clipAudioSelection, timelineClipAssetId } from '@/utils/timeline'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 import { ASPECT_PRESETS, aspectToSize } from '@/utils/aspect'
@@ -598,7 +599,7 @@ function addMusicClip(assetId: string, startTime: number, duration: number) {
   if (!Number.isFinite(startTime) || !Number.isFinite(duration) || startTime < 0 || duration <= 0) return
   project.setMusicClips([...musicClips.value, {
     id: crypto.randomUUID(), assetId, startTime, duration, sourceIn: 0,
-    volume: project.current?.settings.bgmVolume ?? 0.25, fadeIn: 0.6, fadeOut: 1.2, duck: true
+    volume: DEFAULT_MUSIC_VOLUME, fadeIn: 0.6, fadeOut: 1.2, duck: true, normalizeLoudness: true
   }])
   toast.success(translate("edit.musicAdded"))
 }
@@ -1163,6 +1164,9 @@ function goBack() {
             </label>
             <label>{{ $t("musicTrack.duck") }}
               <input type="checkbox" :checked="clip.duck" @change="updateMusicClip(clip.id, { duck: ($event.target as HTMLInputElement).checked })" />
+            </label>
+            <label>{{ $t("musicTrack.normalizeLoudness") }}
+              <input type="checkbox" :checked="clip.normalizeLoudness" @change="updateMusicClip(clip.id, { normalizeLoudness: ($event.target as HTMLInputElement).checked })" />
             </label>
             <button type="button" class="danger" @click="project.setMusicClips(musicClips.filter(item => item.id !== clip.id))">
               {{ $t("editTimeline.removeMusic") }}

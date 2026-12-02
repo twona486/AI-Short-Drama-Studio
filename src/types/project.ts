@@ -448,6 +448,7 @@ export interface MusicTimelineClip extends AudioTimelineClip {
   fadeIn: number
   fadeOut: number
   duck: boolean
+  normalizeLoudness?: boolean
 }
 
 export interface TextOverlay {

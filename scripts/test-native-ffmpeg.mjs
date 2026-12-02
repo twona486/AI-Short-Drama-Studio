@@ -56,9 +56,36 @@ test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 
   })
   try {
     const { musicMixFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/musicMix.ts')
-    const song = { sourceIn: 0, duration: 2, volume: 0.5, fadeIn: 0.3, fadeOut: 0.3, duck: true }
+    const { DEFAULT_MUSIC_VOLUME, measureMusicGain, musicLoudnessGain } =
+      await vite.ssrLoadModule('/src/services/ffmpeg/musicLoudness.ts')
+    const loudnessArgs = ['-nostats', '-i', 'music_0.mp3', '-map', '0:a:0', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-']
+    assert.ok(nativeArgs(loudnessArgs).includes('ebur128=framelog=verbose'))
+    assert.throws(() => nativeArgs(loudnessArgs.map(arg => arg === 'music_0.mp3' ? '../music_0.mp3' : arg)), /Invalid export output/)
+    assert.equal(DEFAULT_MUSIC_VOLUME, 0.4)
+    assert.equal(musicLoudnessGain('Integrated loudness:\n I: -70.0 LUFS'), 1)
+    assert.equal(musicLoudnessGain('Integrated loudness:\n I: -40.0 LUFS'), 10 ** (6 / 20))
+    let listener
+    const measuredGain = await measureMusicGain({
+      watchLog(callback) {
+        listener = callback
+        return () => { listener = undefined }
+      },
+      async exec(args) {
+        assert.deepEqual(args, loudnessArgs)
+        listener('Integrated loudness:')
+        listener(' I: -16.0 LUFS')
+        return 0
+      }
+    }, 'music_0.mp3')
+    assert.equal(measuredGain, 10 ** (-7 / 20))
+    assert.equal(listener, undefined)
+
+    const song = { sourceIn: 0, duration: 2, volume: DEFAULT_MUSIC_VOLUME, fadeIn: 0.3, fadeOut: 0.3, duck: true }
     const graph = musicMixFilter([{ ...song, startTime: 0 }, { ...song, startTime: 3 }], 6,
       [{ start: 0, end: 0.7 }, { start: 4, end: 4.4 }])
+    const normalized = musicMixFilter([{ ...song, assetId: 'song', normalizeLoudness: true, startTime: 0 }], 6,
+      [], new Map([['song', 0.5]]))
+    assert.match(normalized, /volume='0\.2'/)
     const args = nativeArgs([
       '-i', 'concated.mp4', '-stream_loop', '-1', '-i', 'music_0.mp3', '-stream_loop', '-1', '-i', 'music_1.mp3',
       '-filter_complex', graph, '-map', '[a]', '-c:a', 'aac', 'with_music.mp4'
@@ -83,7 +110,8 @@ test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 
       for (let offset = first; offset < last; offset += 8) sum += mixed.stdout.readFloatLE(offset) ** 2
       return Math.sqrt(sum / ((last - first) / 8))
     }
-    assert.ok(rms(0.4, 0.6) < rms(1.2, 1.5) / 2)
+    const duckRatio = rms(0.4, 0.6) / rms(1.2, 1.5)
+    assert.ok(duckRatio > 0.52 && duckRatio < 0.58)
     assert.ok(rms(1.85, 1.95) < rms(1.2, 1.5) / 2)
     assert.equal(rms(2.2, 2.7), 0)
     assert.ok(rms(3.5, 3.7) > 0.02)

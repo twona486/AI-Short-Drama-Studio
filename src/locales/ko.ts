@@ -3,6 +3,8 @@ export default {
     "title": "배경음 만들기",
     "connection": "ElevenLabs 더빙 키를 음악 생성에도 사용해요. 키에 Eleven Music 권한을 켜 주세요.",
     "useConnection": "음악 연결을 ElevenLabs로 바꾸기",
+    "normalizeLoudness": "곡마다 음량을 맞춰요",
+    "normalizeFailed": "배경음 음량을 분석할 수 없습니다. 오디오 파일을 확인해 주세요.",
     "range": "음악 구간",
     "custom": "직접 입력",
     "draft": "장면에서 프롬프트 만들기",
