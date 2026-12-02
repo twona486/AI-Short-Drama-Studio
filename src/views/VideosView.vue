@@ -1,9 +1,16 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+// Active requests outlive the video route.
+const videoRuns = reactive(new Map<string, Map<string, string>>())
+</script>
+
 <script setup lang="ts">
 import { generationEstimateLabel, confirmGenerationBatch } from '@/services/ai/generationCosts'
 import { estimateShotVideoCosts, estimateShotFrameCosts } from '@/services/canvas/runner'
 import { confirmAction } from '@/utils/confirmAction'
 import { t as translate } from '@/i18n'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore, useAssetsStore, useSettingsStore, useToastStore } from '@/stores'
 import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill } from '@/utils/videoStill'
@@ -12,6 +19,7 @@ import { generateShotVideo, generateShotFramePair, isFl2vaChainActive, rewriteSh
 import { mapPool, VIDEO_GEN_CONCURRENCY } from '@/services/canvas/jobs'
 import { getVideoPromptStyle } from '@/services/ai/runtime'
 import { pickDocVideoResolution, videoResolutionChoices } from '@/services/ai/modelOptions'
+import { isLtxTask } from '@/services/ai/ltxDesktopOptions'
 import { LTX_DESKTOP_AUDIO_RESOLUTIONS } from '@/services/ai/capabilities/index'
 import { effectiveShotAudioMode, shotLipSyncDuration } from '@/utils/shot'
 import GlassCard from '@/components/common/GlassCard.vue'
@@ -43,9 +51,9 @@ const assets = useAssetsStore()
 const settings = useSettingsStore()
 const toast = useToastStore()
 
-const generating = ref<Set<string>>(new Set())
+const generating = computed(() => videoRuns.get(project.current?.id ?? ''))
+const generatingCount = computed(() => shots.value.filter((shot) => generating.value?.has(shot.id)).length)
 const optimizing = ref<Set<string>>(new Set())
-const progress = ref<Record<string, string>>({})
 const videoUrls = ref<Record<string, string>>({})
 const imageUrls = ref<Record<string, string>>({})
 const historyUrls = ref<Record<string, string>>({})
@@ -58,9 +66,10 @@ onMounted(async () => {
     router.push('/storyboard')
     return
   }
-  await loadVideos()
+  for (const shot of shots.value) {
+    if (isLtxTask(shot.videoTaskId)) void generateOne(shot)
+  }
   await loadImages()
-  await loadHistory()
 })
 
 const shots = computed(() => project.current?.shots ?? [])
@@ -107,14 +116,10 @@ async function generateAllFrames(shots: Shot[]) {
   let done = 0
   for (const shot of targets) {
     try {
-      await generateShotFramePair(shot, (msg) => {
-        progress.value[shot.id] = msg
-      })
+      await generateShotFramePair(shot)
       done += 1
     } catch (e: any) {
       toast.error(translate('videos.framesFailed', { p0: shot.index + 1, p1: e.message }))
-    } finally {
-      delete progress.value[shot.id]
     }
   }
   drawingFrames.value = false
@@ -198,18 +203,26 @@ function clampShotDuration(shot: Shot, raw: number) {
   const max = videoMaxSeconds(model)
   return Math.min(max, Math.max(min, Math.round(Number(raw) || shot.duration || min)))
 }
-const shotsWithoutVideo = computed(() =>
-  shots.value.filter((s) => !s.videoAssetId)
-)
+const shotsWithoutVideo = computed(pendingVideos)
 
-async function loadVideos() {
-  for (const s of shots.value) {
-    if (s.videoAssetId) {
-      const url = await assets.getUrl(s.videoAssetId)
-      if (url) videoUrls.value[s.id] = url
+watch(
+  () => shots.value.map(({ id, videoAssetId, videoHistoryIds }) => ({ id, videoAssetId, videoHistoryIds })),
+  async (items, _, onCleanup) => {
+    let stale = false
+    onCleanup(() => { stale = true })
+    const urls: Record<string, string> = {}
+    for (const { id, videoAssetId } of items) {
+      if (!videoAssetId) continue
+      const url = await assets.getUrl(videoAssetId)
+      if (url) urls[id] = url
     }
-  }
-}
+    if (!stale) {
+      videoUrls.value = urls
+      await loadHistory()
+    }
+  },
+  { immediate: true }
+)
 
 async function loadImages() {
   for (const s of shots.value) {
@@ -282,30 +295,26 @@ function toggleExpanded(id: string) {
 }
 
 async function generateOne(shot: Shot) {
-  const next = new Set(generating.value)
-  next.add(shot.id)
-  generating.value = next
+  const projectId = project.current?.id
+  if (!projectId || generating.value?.has(shot.id)) return
+  if (!videoRuns.has(projectId)) videoRuns.set(projectId, new Map())
+  const runs = videoRuns.get(projectId)!
+  runs.set(shot.id, '')
   try {
-    const asset = await generateShotVideo(shot, (msg) => {
-      progress.value[shot.id] = msg
-    })
-    const url = await assets.getUrl(asset.id)
-    if (url) videoUrls.value[shot.id] = url
-    await loadHistory()
-    toast.success(translate('videos.videoReady', { p0: shot.index + 1 }))
+    await generateShotVideo(shot, (msg) => runs.set(shot.id, msg))
+    if (project.current?.id === projectId) toast.success(translate('videos.videoReady', { p0: shot.index + 1 }))
   } catch (e: any) {
-    toast.error(translate('videos.videoFailed', { p0: shot.index + 1, p1: e.message }))
+    if (project.current?.id === projectId) toast.error(translate('videos.videoFailed', { p0: shot.index + 1, p1: e.message }))
   } finally {
-    const done = new Set(generating.value)
-    done.delete(shot.id)
-    generating.value = done
-    delete progress.value[shot.id]
+    runs.delete(shot.id)
+    if (!runs.size) videoRuns.delete(projectId)
   }
 }
 
 function pendingVideos() {
-  return shots.value.filter((shot) => !shot.videoAssetId && !generating.value.has(shot.id))
-    .sort((a, b) => a.index - b.index)
+  return shots.value.filter((shot) =>
+    !shot.videoAssetId && !generating.value?.has(shot.id) && !isLtxTask(shot.videoTaskId)
+  ).sort((a, b) => a.index - b.index)
 }
 
 function videoBatchCosts(targets = pendingVideos(), frames = fl2vaChain.value ? shotsWithoutFrames.value : []) {
@@ -327,21 +336,22 @@ async function generateAll() {
   await generateAllFrames(frames)
   if (project.current?.id !== projectId) return
   // 현재 샷의 시작 프레임은 이전 영상의 끝 프레임이다.
+  const generateTarget = async (shot: Shot) => {
+    const latest = project.current?.id === projectId && shots.value.find((item) => item.id === shot.id)
+    if (latest && !latest.videoAssetId && !isLtxTask(latest.videoTaskId)) return generateOne(latest)
+  }
   const chain = isFl2vaChainActive(project.current)
   if (chain) {
     toast.info(translate('videos.firstLastChain', { p0: targets.length }), 5000)
-    await mapPool(targets, 1, (shot) => generateOne(shot))
+    await mapPool(targets, 1, generateTarget)
     return
   }
-  await mapPool(targets, VIDEO_GEN_CONCURRENCY, (shot) => generateOne(shot))
+  await mapPool(targets, VIDEO_GEN_CONCURRENCY, generateTarget)
 }
 
 async function restoreHistory(shot: Shot, assetId: ID) {
   project.assignShotVideo(shot.id, assetId)
   await project.save()
-  const url = await assets.getUrl(assetId)
-  if (url) videoUrls.value[shot.id] = url
-  await loadHistory()
   toast.success(translate('common.versionRestored'))
 }
 
@@ -396,13 +406,13 @@ async function next() {
         </GradientButton>
         <GradientButton
           icon="✨"
-          :loading="generating.size > 0"
+          :loading="generatingCount > 0"
           :disabled="shotsWithoutVideo.length === 0"
           @click="generateAll"
         >
           {{
-            generating.size > 0
-              ? $t('videos.generatingCount', { p0: generating.size, p1: shotsWithoutVideo.length })
+            generatingCount > 0
+              ? $t('videos.generatingCount', { p0: generatingCount, p1: generatingCount + shotsWithoutVideo.length })
               : fl2vaChain
                 ? $t('videos.generateSequentially')
                 : $t('videos.generateAll')
@@ -438,13 +448,14 @@ async function next() {
         v-for="shot in shots"
         :key="shot.id"
         padding="md"
-        :class="['shot-card', { generating: generating.has(shot.id) }]"
+        :class="['shot-card', { generating: generating?.has(shot.id) }]"
       >
         <div class="shot-head">
           <div class="shot-num">{{ shot.index + 1 }}</div>
           <div class="shot-title">{{ shot.title }}</div>
-          <Tag v-if="shot.videoAssetId" type="success" size="sm">{{ $t('common.generationComplete') }}</Tag>
-          <Tag v-else-if="generating.has(shot.id)" type="warning" size="sm">{{ $t('common.generating') }}</Tag>
+          <Tag v-if="generating?.has(shot.id)" type="warning" size="sm">{{ $t('common.generating') }}</Tag>
+          <Tag v-else-if="isLtxTask(shot.videoTaskId)" type="warning" size="sm">{{ $t('ltx.resume') }}</Tag>
+          <Tag v-else-if="shot.videoAssetId" type="success" size="sm">{{ $t('common.generationComplete') }}</Tag>
           <Tag
             v-else-if="fl2vaChain && isFirstShot(shot) && !shot.firstFrameAssetId && !shot.imageAssetId"
             type="warning"
@@ -473,9 +484,9 @@ async function next() {
             loop
             playsinline
           />
-          <div v-else-if="generating.has(shot.id)" class="placeholder">
+          <div v-else-if="generating?.has(shot.id)" class="placeholder">
             <ProgressRing :progress="0.5" :size="64" :stroke-width="3" />
-            <div class="progress-msg">{{ progress[shot.id] || $t('common.processing') }}</div>
+            <div class="progress-msg">{{ generating?.get(shot.id) || $t('common.processing') }}</div>
           </div>
           <div v-else class="placeholder">
             <img
@@ -617,11 +628,11 @@ async function next() {
             v-if="!shot.videoAssetId"
             size="sm"
             icon="✨"
-            :loading="generating.has(shot.id)"
-            :disabled="generating.has(shot.id)"
+            :loading="generating?.has(shot.id)"
+            :disabled="generating?.has(shot.id)"
             @click="generateOne(shot)"
           >
-            {{ $t('common.generateVideo') }}
+            {{ isLtxTask(shot.videoTaskId) && !generating?.has(shot.id) ? $t('ltx.resume') : $t('common.generateVideo') }}
             <small>{{ generationEstimateLabel(estimateShotVideoCosts(shot)) }}</small>
           </GradientButton>
           <GradientButton
@@ -629,10 +640,10 @@ async function next() {
             size="sm"
             type="secondary"
             icon="🔄"
-            :loading="generating.has(shot.id)"
+            :loading="generating?.has(shot.id)"
             @click="generateOne(shot)"
           >
-            {{ $t('common.regenerate') }}
+            {{ isLtxTask(shot.videoTaskId) && !generating?.has(shot.id) ? $t('ltx.resume') : $t('common.regenerate') }}
             <small>{{ generationEstimateLabel(estimateShotVideoCosts(shot)) }}</small>
           </GradientButton>
           <GradientButton
