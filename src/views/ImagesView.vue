@@ -13,7 +13,9 @@ import {
   collectShotRefIds,
   composeShotImagePrompt,
   imageRefSlots,
-  missingCastAssets
+  missingCastAssets,
+  boundSubjectIds,
+  sceneAssetForShot
 } from '@/utils/consistency'
 import GlassCard from '@/components/common/GlassCard.vue'
 import GradientButton from '@/components/common/GradientButton.vue'
@@ -189,6 +191,17 @@ function shotLockPreview(shot: Shot): { url?: string; label: string }[] {
     })
 }
 
+function selectedSubjectIds(shot: Shot) {
+  return boundSubjectIds(shot, subjects.value)
+}
+
+function toggleSubjectRef(shot: Shot, id: ID, checked: boolean) {
+  const selected = new Set(selectedSubjectIds(shot))
+  if (checked) selected.add(id)
+  else selected.delete(id)
+  project.updateShot(shot.id, { subjectIds: [...selected], manualSubjectRefs: true })
+}
+
 function promptOf(shot: Shot) {
   return effectiveImagePrompt(shot)
 }
@@ -352,6 +365,8 @@ async function generateOne(shot: Shot, prepareCast = true) {
       await generateMissingCast()
     }
     progress.value[shot.id] = translate('images.preparing')
+    if (project.current?.id !== projectId) return
+    shot = shots.value.find((item) => item.id === shot.id) ?? shot
     const { blobs: refBlobs, labels } = await collectRefBlobs(shot)
     if (project.current?.id !== projectId) return
     const prompt = composeShotImagePrompt(
@@ -817,6 +832,36 @@ function next() {
             @input="updateImagePrompt(shot, ($event.target as HTMLTextAreaElement).value)"
           />
         </div>
+
+        <fieldset v-if="subjects.length || scenes.length" class="shot-cast-links" :disabled="generating.has(shot.id)">
+          <legend>{{ $t('images.shotCastLinks') }}</legend>
+          <div v-if="subjects.length" class="shot-subjects">
+            <label v-for="subject in subjects" :key="subject.id">
+              <input
+                type="checkbox"
+                :checked="selectedSubjectIds(shot).includes(subject.id)"
+                @change="toggleSubjectRef(shot, subject.id, ($event.target as HTMLInputElement).checked)"
+              />
+              {{ subject.name }}
+            </label>
+            <button
+              v-if="shot.manualSubjectRefs"
+              type="button"
+              class="reset-btn"
+              @click="project.updateShot(shot.id, { subjectIds: [], manualSubjectRefs: false })"
+            >{{ $t('images.autoSubjectRefs') }}</button>
+          </div>
+          <label v-if="scenes.length" class="shot-scene">
+            {{ $t('images.shotScene') }}
+            <select
+              :value="shot.sceneId || ''"
+              @change="project.updateShot(shot.id, { sceneId: ($event.target as HTMLSelectElement).value || undefined })"
+            >
+              <option value="">{{ $t('images.autoSceneRef', { name: project.current && sceneAssetForShot({ ...shot, sceneId: undefined }, project.current)?.name }) }}</option>
+              <option v-for="scene in scenes" :key="scene.id" :value="scene.id">{{ scene.name }}</option>
+            </select>
+          </label>
+        </fieldset>
 
         <div class="shot-refs">
           <div class="refs-head">
@@ -1334,6 +1379,32 @@ function next() {
 }
 .ref-del:hover {
   background: var(--color-error);
+}
+
+.shot-cast-links {
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.shot-subjects,
+.shot-scene {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.shot-subjects + .shot-scene {
+  margin-top: var(--space-2);
+}
+.shot-scene select {
+  max-width: 100%;
+  padding: 4px;
+  color: var(--color-text-1);
+  background: var(--color-bg-0);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
 }
 
 .shot-actions {

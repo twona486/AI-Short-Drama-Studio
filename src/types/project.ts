@@ -185,6 +185,8 @@ export interface Shot {
   omittedRefAssetIds?: ID[]
   /** 샷에 등장하는 인물과 동물. Project.subjects에 대응한다. */
   subjectIds?: ID[]
+  /** 사용자가 지정한 참조 캐릭터를 자동 추론보다 우선한다. */
+  manualSubjectRefs?: boolean
   /** 샷의 배경. Project.scenes에 대응한다. */
   sceneId?: ID
   /** 기본값보다 우선 적용할 자막 스타일. */

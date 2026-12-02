@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useAssetsStore, useLibraryStore } from '@/stores'
+import { useAssetsStore, useLibraryStore, useProjectStore, useToastStore } from '@/stores'
+import { t as translate } from '@/i18n'
+import { isPanelFrameImage } from '@/utils/frameImage'
 import { openLightbox } from '@/composables/useLightbox'
 import AssetPicker from '@/components/common/AssetPicker.vue'
 import type { ID } from '@/types'
@@ -22,6 +24,8 @@ const emit = defineEmits<{
 }>()
 
 const assets = useAssetsStore()
+const project = useProjectStore()
+const toast = useToastStore()
 const library = useLibraryStore()
 const urls = ref<Record<string, string>>({})
 const picking = ref<'first' | 'last' | ''>('')
@@ -44,8 +48,16 @@ function openPick(which: 'first' | 'last') {
   picking.value = which
 }
 
+function panelImage(id?: ID) {
+  return isPanelFrameImage(id, project.current, id ? assets.getMeta(id) || library.getMeta(id) : undefined)
+}
+
 function onConfirm(selected: ID[]) {
   const id = selected[0]
+  if (panelImage(id)) {
+    toast.warn(translate('framePairSlots.gridRejected'))
+    return
+  }
   if (picking.value === 'first') emit('update:firstId', id)
   if (picking.value === 'last') emit('update:lastId', id)
   picking.value = ''
@@ -69,7 +81,8 @@ function clear(which: 'first' | 'last') {
         <button type="button" class="link" @click="openPick('first')">{{ firstId ? $t('framePairSlots.replace') : $t('common.select') }}</button>
         <button v-if="firstId" type="button" class="link" @click="clear('first')">{{ $t('common.clear') }}</button>
       </div>
-      <small v-if="firstHint">{{ firstHint }}</small>
+      <small v-if="panelImage(firstId)" role="alert">{{ $t('framePairSlots.gridRejected') }}</small>
+      <small v-else-if="firstHint">{{ firstHint }}</small>
     </div>
     <div v-if="!firstOnly" class="slot">
       <span>{{ lastRequired ? $t('framePairSlots.end') : $t('framePairSlots.optionalEnd') }}</span>
@@ -81,6 +94,7 @@ function clear(which: 'first' | 'last') {
         <button type="button" class="link" @click="openPick('last')">{{ lastId ? $t('framePairSlots.replace') : $t('common.select') }}</button>
         <button v-if="lastId" type="button" class="link" @click="clear('last')">{{ $t('common.clear') }}</button>
       </div>
+      <small v-if="panelImage(lastId)" role="alert">{{ $t('framePairSlots.gridRejected') }}</small>
     </div>
     <AssetPicker
       :open="Boolean(picking)"

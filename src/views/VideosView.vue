@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { generationEstimateLabel, confirmGenerationBatch } from '@/services/ai/generationCosts'
-import { estimateShotVideoCosts, estimateShotFrameCosts } from '@/services/canvas/runner'
+import { estimateShotVideoCosts, estimateShotFrameCosts, usesLtxShotVideo } from '@/services/canvas/runner'
 import { confirmAction } from '@/utils/confirmAction'
 import { t as translate } from '@/i18n'
 import { ref, computed, onMounted } from 'vue'
@@ -515,12 +515,13 @@ async function next() {
         </div>
 
         <div v-if="!isDigitalHuman" class="h3-mode-block">
-          <H3GenModeSelect :model-value="shotH3Mode(shot)" @update:model-value="setShotH3Mode(shot, $event)" />
+          <H3GenModeSelect v-if="!usesLtxShotVideo(shot)" :model-value="shotH3Mode(shot)" @update:model-value="setShotH3Mode(shot, $event)" />
           <FramePairSlots
-            v-if="shotH3Mode(shot) === 'fl2va'"
+            v-if="usesLtxShotVideo(shot) || shotUsesFrames(shot, project.current)"
+            :first-only="usesLtxShotVideo(shot) && effectiveShotAudioMode(shot) === 'ltx-lip-sync'"
             :first-id="shot.firstFrameAssetId"
             :last-id="shot.lastFrameAssetId"
-            :first-hint="$t('common.useShotImage')"
+            :first-hint="$t(usesLtxShotVideo(shot) ? 'framePairSlots.singleFrameHint' : 'framePairSlots.selectStart')"
             @update:first-id="project.updateShot(shot.id, { firstFrameAssetId: $event })"
             @update:last-id="project.updateShot(shot.id, { lastFrameAssetId: $event })"
           />
