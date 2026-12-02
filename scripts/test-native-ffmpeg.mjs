@@ -38,3 +38,9 @@ test('네이티브 FFmpeg는 경로와 필터 및 출력 옵션을 검사합니�
     '-i', 'clip_0_in.mp4', '-filter_complex', 'movie=clip_1.mp4', 'final.mp4'
   ]), /Unsupported export option/)
 })
+
+test('네이티브 FFmpeg는 고정된 21:9 크롭 식을 적용합니다', () => {
+  const crop = 'crop=1680:720:(iw-ow)/2:(ih-oh)*0.250000'
+  assert.ok(nativeArgs(['-i', 'clip_0_in.mp4', '-vf', crop + ',setsar=1', 'clip_0.mp4']).includes(crop + ',setsar=1'))
+  assert.throws(() => nativeArgs(['-i', 'clip_0_in.mp4', '-vf', crop.replace('0.250000', 't'), 'clip_0.mp4']), /Unsupported export option/)
+})

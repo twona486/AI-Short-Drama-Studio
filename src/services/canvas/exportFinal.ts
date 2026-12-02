@@ -5,9 +5,12 @@
 import { t as translate } from '@/i18n'
 import { exportVideo, trimTimelineBySpeech } from '@/services/ffmpeg'
 import type { RealEsrganExport } from '@/services/ffmpeg/realEsrgan'
-import { useAssetsStore, useProjectStore } from '@/stores'
+import { useAssetsStore, useProjectStore, useToastStore } from '@/stores'
 import { canBuildExport, resolveExportCaptionCues, clipAudioSelection, ensureTimelineFromShots, timelineClipAssetId } from '@/utils/timeline'
 import type { AspectRatio } from '@/types'
+import { inspectCinemaCrop } from '@/services/ffmpeg/cinemaCrop'
+import { playableMediaBlob } from '@/services/ffmpeg/probe'
+import { cinemaCropRisk, cropPosition } from '@/utils/cinemaCrop'
 import { finalExportSize } from '@/utils/exportSize'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
@@ -113,9 +116,37 @@ export async function generateFinalCut(
 
   const aspect = options?.aspect ?? p.settings.aspectRatio
   const { width, height } = finalExportSize(aspect, options?.scale)
-  const exportTimeline = isSpeech
+  let exportTimeline = isSpeech
     ? working.map((clip) => ({ ...clip, transitionIn: 'none' as const, transitionDuration: 0 }))
     : working
+
+  const cropWarnings: string[] = []
+  if (aspect === '21:9') {
+    const adjusted: typeof exportTimeline = []
+    for (const [index, clip] of exportTimeline.entries()) {
+      signal?.throwIfAborted()
+      const media = mediaMap.get(clip.id)
+      if (media?.kind !== 'video') {
+        adjusted.push(clip)
+        continue
+      }
+      onProgress?.(translate('editTimeline.cinemaInspectProgress', { current: index + 1, total: exportTimeline.length }))
+      const shot = p.shots.find(item => item.id === clip.shotId)
+      const assetId = timelineClipAssetId(p, clip)
+      const meta = assetId ? assets.getMeta(assetId) : undefined
+      const ratio = meta?.kind === 'video' && meta.width > 0 && meta.height > 0 ? meta.width / meta.height : undefined
+      const url = URL.createObjectURL(playableMediaBlob(media.blob, 'video'))
+      try {
+        const result = await inspectCinemaCrop(url, clip, shot, ratio, signal)
+        const position = cropPosition(clip.cinemaCropY, result.position)
+        if (cinemaCropRisk(result, position)) cropWarnings.push(`${index + 1}. ${shot?.title || clip.label || ''}`.trim())
+        adjusted.push({ ...clip, cinemaCropY: position })
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+    exportTimeline = adjusted
+  }
 
   const keepAmbient = isSpeech ? true : p.settings.keepAmbientAudio !== false
   const blob = await exportVideo({
@@ -181,5 +212,6 @@ export async function generateFinalCut(
       !p.canvas?.nodes.some((node) => node.data.outputAssetId === previousFinalId || node.data.referenceAssetIds?.includes(previousFinalId))) {
     await assets.remove(previousFinalId)
   }
+  if (cropWarnings.length) useToastStore().warn(translate('editTimeline.cinemaExportWarning', { titles: cropWarnings.join(', ') }), 8000)
   return asset
 }

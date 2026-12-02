@@ -15,6 +15,7 @@ const concatList = /^file 'clip_\d+(?:_finished|_vo|_fade)?\.mp4'(?:\nfile 'clip
 const framePattern = /^esrgan-frame-%07d\.(?:png|jpg)$/
 const number = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i
 const filters = /^(?:setpts|scale|pad|setsar|fps|format|fade|volume|aresample|aformat|anull|atempo|atrim|apad|asetpts|afade|adelay|amix|overlay)(?:=|$)/
+const cropFilter = /^crop=[1-9]\d*:[1-9]\d*:\(iw-ow\)\/2:\(ih-oh\)\*(?:0\.\d{6}|1\.000000)$/
 const flags = new Set(['-y', '-shortest', '-an'])
 const values: Record<string, RegExp> = {
   '-loop': /^1$/, '-stream_loop': /^-1$/, '-framerate': number,
@@ -32,7 +33,7 @@ function validFilterGraph(graph: string) {
   const withoutExpressions = graph.replace(/'between\(t,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?\)'/g, '1')
   return withoutExpressions.split(/[,;]/).every((filter) => {
     const body = filter.replace(/^(?:\[[\w:]+\])+/, '')
-    return filters.test(body) && !body.includes("'")
+    return cropFilter.test(body) || filters.test(body) && !body.includes("'")
   })
 }
 

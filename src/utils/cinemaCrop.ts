@@ -1,0 +1,51 @@
+import type { Shot } from '@/types'
+
+export type CinemaCropShot = Pick<Shot, 'shotSize' | 'visualPrompt' | 'propFocus'>
+export type FaceBounds = [top: number, bottom: number]
+
+export const CINEMA_RATIO = 21 / 9
+export const CINEMA_SAFE_FRAMING = 'Compose for the final 21:9 crop. In a taller source, reserve the upper and lower 12.5% for expendable background. Leave visible background above the crown, hair, helmet, ears or mask within the retained area, and keep the chin and key props inside it. For close-ups, pull back to a head-and-shoulders shot if needed. Keep that headroom throughout any camera push or subject motion.'
+
+export function cropPosition(value: number | undefined, fallback = 0.5): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback
+}
+
+export function cinemaCrop(sourceRatio: number, shot?: CinemaCropShot, faces: FaceBounds[] = []) {
+  const height = sourceRatio / CINEMA_RATIO
+  if (height >= 0.995) return { position: 0.5, risk: false, adjustable: false }
+
+  const shotSize = shot?.shotSize ?? ''
+  const opening = shot?.visualPrompt?.split(/[.!?\n]/, 1)[0] ?? ''
+  if (/\binsert\b|인서트|插入镜头/i.test(`${shotSize} ${opening}`)) {
+    return { position: 0.5, risk: false, adjustable: true }
+  }
+  const closeUp = /close[\s_-]*up|클로즈[\s_-]*업|特写|特寫|アップ/i.test(shotSize)
+  const fallback = closeUp ? 0 : 0.5
+  if (!faces.length) return { position: fallback, risk: closeUp, adjustable: true }
+
+  // 얼굴 상자 위로 머리카락과 가면 높이, 아래로 턱 여백을 확보한다.
+  const maskFocus = /\bmask\b|가면|面具|仮面/i.test(shot?.propFocus ?? '')
+  const topMargin = maskFocus ? 0.075 : 0.025
+  const hairHeight = closeUp ? 0.48 : 0.38
+  const top = Math.min(...faces.map(([a, b]) => a - (b - a) * hairHeight - topMargin))
+  const bottom = Math.max(...faces.map(([, b]) => b + 0.025))
+  const overflow = 1 - height
+  const first = Math.max(0, bottom - height)
+  const last = Math.min(overflow, top)
+  // 모든 샘플에 머리가 들어오는 범위에서 기존 중앙 구도를 최대한 유지한다.
+  const offset = first <= last ? Math.max(first, Math.min(last, overflow / 2)) : Math.max(0, top)
+  return {
+    position: cropPosition(offset / overflow),
+    risk: first > last,
+    adjustable: true,
+    top,
+    bottom,
+    height
+  }
+}
+
+export function cinemaCropRisk(result: ReturnType<typeof cinemaCrop>, position: number) {
+  if (result.top === undefined || result.bottom === undefined || result.height === undefined) return result.risk
+  const offset = (1 - result.height) * position
+  return result.top < offset - 0.001 || result.bottom > offset + result.height + 0.001
+}

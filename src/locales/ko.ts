@@ -38,7 +38,7 @@ export default {
     drawingKeyframe: '키프레임을 그리고 있어요.',
     originalDialogue: '대사 원문',
     inheritAspect: '프로젝트 비율 따르기',
-    ltxCinema: 'LTX에서 16:9로 만들고 21:9 내보내기에 양옆 여백을 넣어요.',
+    ltxCinema: 'LTX에서 16:9로 만든 뒤 위아래를 잘라 21:9 화면을 채웁니다.',
     replaceExport: '이전 완성 영상 교체',
     translateDialogue: '기존 대사 번역',
     confirmDialogueTranslation: '기존 샷 대사를 {language}(으)로 번역할까요? 원문은 샷에 보관해요.',
@@ -3023,6 +3023,12 @@ export default {
     "viewAsset": "{name} 보기"
   },
   "editTimeline": {
+    "cinemaCropY": "21:9 세로 위치",
+    "cinemaAuto": "자동 위치로 돌아가기",
+    "cinemaInspect": "머리 위치 확인 중…",
+    "cinemaRisk": "머리나 가면이 잘릴 수 있습니다. 미리보기에서 확인하세요.",
+    "cinemaInspectProgress": "21:9 구도 확인 중 · {current}/{total}",
+    "cinemaExportWarning": "21:9에서 머리나 가면이 잘릴 수 있는 클립을 확인해 주세요. {titles}",
     "addedShot": "샷을 추가했습니다 · {title}",
     "addedClips": "클립 {count}개를 추가했습니다.",
     "readVoiceFailed": "더빙을 읽지 못했습니다. {reason}",

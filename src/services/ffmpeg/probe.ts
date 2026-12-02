@@ -192,7 +192,10 @@ function canvasIsDark(ctx: CanvasRenderingContext2D, w: number, h: number): bool
 
 function seekTo(v: HTMLVideoElement, time: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('seek timeout')), 4000)
+    const timer = window.setTimeout(() => {
+      v.removeEventListener('seeked', done)
+      reject(new Error('seek timeout'))
+    }, 4000)
     const done = () => {
       window.clearTimeout(timer)
       v.removeEventListener('seeked', done)
@@ -201,6 +204,48 @@ function seekTo(v: HTMLVideoElement, time: number): Promise<void> {
     v.addEventListener('seeked', done)
     v.currentTime = time
   })
+}
+
+export async function sampleVideoFrames(url: string, times: (info: MediaInfo) => number[], signal?: AbortSignal) {
+  const video = document.createElement('video')
+  video.muted = true
+  video.preload = 'metadata'
+  const frames: Uint8Array[] = []
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer)
+        video.onloadedmetadata = null
+        video.onerror = null
+        if (error) reject(error)
+        else resolve()
+      }
+      const timer = setTimeout(() => finish(new Error('Video metadata timeout')), 4000)
+      video.onloadedmetadata = () => finish()
+      video.onerror = () => finish(new Error('Video metadata unavailable'))
+      video.src = url
+    })
+    const info = { width: video.videoWidth, height: video.videoHeight, duration: video.duration }
+    const samples = times(info)
+    if (!samples.length || !info.width || !info.height) return { info, frames }
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 480 / Math.max(info.width, info.height))
+    canvas.width = Math.max(1, Math.round(info.width * scale))
+    canvas.height = Math.max(1, Math.round(info.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) return { info, frames }
+    for (const time of new Set(samples)) {
+      signal?.throwIfAborted()
+      await seekTo(video, time)
+      context.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+      if (image) frames.push(new Uint8Array(await image.arrayBuffer()))
+    }
+    return { info, frames }
+  } finally {
+    video.removeAttribute('src')
+    video.load()
+  }
 }
 
 /** 영상 도입부의 검은 화면을 피해 표지 프레임을 추출한다. */

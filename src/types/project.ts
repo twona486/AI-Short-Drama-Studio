@@ -430,6 +430,8 @@ export interface TimelineClip {
   voiceSourceIn?: number
   /** 더빙 음량 범위는 0~1이다. */
   voiceVolume?: number
+  /** 21:9 세로 크롭 위치(0은 맨 위, 1은 맨 아래, 미설정은 자동). */
+  cinemaCropY?: number
   enabled: boolean
 }
 

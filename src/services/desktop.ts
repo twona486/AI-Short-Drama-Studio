@@ -1,3 +1,4 @@
+import type { FaceBounds } from '@/utils/cinemaCrop'
 import type { NativeExportBridge } from './ffmpeg/nativeExport'
 import type { EsrganBatch, EsrganReply } from './ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "./ai/elevenLabsTts"
@@ -9,6 +10,7 @@ import { t } from '@/i18n'
 export type DesktopAPI = {
   isDesktop: true
   nativeExport?: NativeExportBridge
+  detectCinemaFaces?: (frames: Uint8Array[]) => Promise<FaceBounds[]>
   setLocale: (locale: 'ko' | 'zh') => Promise<void>
   confirmAction: (message: string, locale: 'ko' | 'zh') => Promise<boolean>
   platform: string

@@ -40,7 +40,7 @@ export default {
     drawingKeyframe: '正在生成关键帧。',
     originalDialogue: '原始台词',
     inheritAspect: '跟随项目画幅',
-    ltxCinema: 'LTX 以 16:9 生成，导出 21:9 时在两侧留黑边。',
+    ltxCinema: 'LTX 生成 16:9 视频，再裁切上下区域以填满 21:9 画面。',
     replaceExport: '替换上次导出的成片',
     translateDialogue: '翻译现有台词',
     confirmDialogueTranslation: '将现有镜头台词翻译成{language}吗？原文会保存在镜头中。',
@@ -2752,6 +2752,12 @@ export default {
     "viewAsset": "查看：{name}"
   },
   "editTimeline": {
+    "cinemaCropY": "21:9 垂直位置",
+    "cinemaAuto": "恢复自动位置",
+    "cinemaInspect": "正在检查头部位置…",
+    "cinemaRisk": "头部或面具可能被裁掉，请检查预览。",
+    "cinemaInspectProgress": "检查 21:9 构图 · {current}/{total}",
+    "cinemaExportWarning": "请检查以下片段，21:9 裁切可能影响头部或面具。{titles}",
     "addedShot": "已加入：{title}",
     "addedClips": "已加入 {count} 个片段",
     "readVoiceFailed": "配音读取失败：{reason}",
