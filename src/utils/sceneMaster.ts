@@ -1,4 +1,5 @@
 import type { ID, Project, Scene, Shot } from "@/types"
+import { baseAppearance } from './baseAppearance'
 import { openingFrameCast, resolveOpeningRoles } from './consistency'
 
 export function activeSceneMasterId(scene?: Scene) {
@@ -34,7 +35,9 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
     const index = cast.findIndex(person => person.id === id)
     return index < 0 ? '' : `Character ${String.fromCharCode(65 + index)}`
   }
+  const propNames = [...(project.props ?? []), ...(shot.openingProps ?? [])].map(prop => prop.name)
   const people = cast.map(person => {
+    const { wardrobe, description } = baseAppearance(person, propNames)
     const character = roleLabel(person.id)
     const image = person.designSheetAssetId ? references.indexOf(person.designSheetAssetId) : -1
     const side = person.id === roles.left?.id ? 'screen left' : person.id === roles.right?.id ? 'screen right' : ''
@@ -45,7 +48,7 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
       `${character} is ${person.name}`,
       image >= 0 && `use identity Image ${image + 1} exclusively for ${character}`,
       side, focus,
-      person.wardrobe ? `fixed outfit: ${person.wardrobe}` : person.description && `appearance and base clothing: ${person.description}`
+      wardrobe ? `fixed outfit: ${wardrobe}` : description && `appearance and base clothing: ${description}`
     ].filter(Boolean).join(', ') + '.'
   })
   const props = shot.openingProps?.filter(prop => prop.visible !== false).map(prop => {

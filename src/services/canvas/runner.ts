@@ -1706,7 +1706,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const { speaker, speakerName, ...speech } = lines[0]
       const cast = subjectsForShot(shot, p)
       const subject = speaker ?? (!speakerName && cast.length === 1 ? cast[0] : undefined)
-      const target = ltxLipSyncSpeaker(subject, speakerName)
+      const target = ltxLipSyncSpeaker(subject, speakerName, p.props?.map(prop => prop.name))
       first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
       const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground)
       lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot)

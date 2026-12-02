@@ -19,6 +19,7 @@ import {
   collectShotRefIds,
   collectShotVideoEntries,
   composeShotImagePrompt,
+  openingFrameCast,
   packVideoRefEntries,
   sceneForShot,
   shotRefRoster,
@@ -31,9 +32,12 @@ import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
 
+import { baseAppearance } from './baseAppearance'
+
 export function defaultSubjectSheetPrompt(subject: Subject, project: Project): string {
   const look = lookFromScript(project.script)
-  return ensureCharacterSheetWhiteBackground(characterSheetPrompt(subject, look.style, false, look))
+  const identity = baseAppearance(subject, project.props?.map(prop => prop.name))
+  return ensureCharacterSheetWhiteBackground(characterSheetPrompt(identity, look.style, false, look))
 }
 
 export function defaultScenePlatePrompt(scene: Scene, project: Project): string {
@@ -186,7 +190,11 @@ export function propSendPrompt(prop: StoryProp, project: Project): string {
 }
 
 export function subjectSendPrompt(subject: Subject, project: Project): string {
-  const raw = subject.sheetPrompt?.trim() || defaultSubjectSheetPrompt(subject, project)
+  const identity = baseAppearance(subject, project.props?.map(prop => prop.name))
+  const saved = subject.sheetPrompt?.trim()
+  const raw = saved && subject.description
+    ? saved.replace(subject.description, identity.description)
+    : saved || defaultSubjectSheetPrompt(subject, project)
   return ensureStyleLock(ensureCharacterSheetWhiteBackground(raw), project)
 }
 
@@ -291,8 +299,9 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   ]
   const castLine = (opening: boolean) => cast.length && `Cast in frame: ${cast.map((person) => {
     const hasIdentityRef = person.designSheetAssetId && refIds.includes(person.designSheetAssetId)
-    return person.description && !(opening && shot.propState && hasIdentityRef)
-      ? `${person.name} (${person.description})` : person.name
+    const description = opening ? baseAppearance(person, project.props?.map(prop => prop.name)).description : person.description
+    return description && !(opening && shot.propState && hasIdentityRef)
+      ? `${person.name} (${description})` : person.name
   }).join(', ')}.`
   const framing = [
     shot.shotSize ? `Shot size: ${shot.shotSize}.` : '',

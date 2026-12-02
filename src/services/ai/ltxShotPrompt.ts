@@ -1,5 +1,6 @@
 import type { Shot, Subject } from '@/types'
 import { effectiveShotAudioMode, isVideoVoiceMode } from '@/utils/shot'
+import { baseAppearance } from '@/utils/baseAppearance'
 import { spokenTextOnly } from './dialogue'
 
 const SPEECH_DIRECTION = /\b(?:says?|speaks?|speaking|spoken|talks?|talking|asks?|replies|whispers?|shouts?|utters?|dialogue|narrat\w*|voice[- ]?over|lip[- ]?sync)\b|말한다|말해요|말하며|대사|내레이션/i
@@ -93,8 +94,8 @@ export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot
 }
 
 
-export function ltxLipSyncSpeaker(subject?: Subject, name?: string) {
-  const appearance = oneLine(subject?.description).split(/[.!?。！？](?:\s|$)|[;；]/u)
+export function ltxLipSyncSpeaker(subject?: Subject, name?: string, propNames?: string[]) {
+  const appearance = oneLine(subject && baseAppearance(subject, propNames).description).split(/[.!?。！？](?:\s|$)|[;；]/u)
     .map((detail) => detail.trim())
     .filter((detail) => detail && !/(?:\b(?:beat|silent|silence|speech|speaks?|speaking|dialogue|mouth|lips?|talks?|talking|quiet|mute|still|motionless|camera|shot)\b|침묵|말없이|입을|대사|카메라|샷)/i.test(detail))
     .join(', ').trim().slice(0, 160)
