@@ -15,7 +15,7 @@ const props = defineProps<{
   texts?: { id: string; text: string; startTime: number; duration: number }[]
   selectedTextId?: string | null
   voices?: { id: string; name: string; startTime: number; duration: number }[]
-  bgm?: { name: string; startTime: number; duration: number } | null
+  bgm?: { id: string; name: string; startTime: number; duration: number }[]
 }>()
 
 const emit = defineEmits<{
@@ -256,15 +256,16 @@ function startPlayheadDrag(evt: MouseEvent) {
         </div>
         <div class="lane">
           <button
-            v-if="bgm"
+            v-for="song in bgm"
+            :key="song.id"
             type="button"
             class="clip clip-audio"
-            :style="{ left: bgm.startTime * PX_PER_SECOND + 'px', width: Math.max(48, bgm.duration * PX_PER_SECOND) + 'px' }"
+            :style="{ left: song.startTime * PX_PER_SECOND + 'px', width: song.duration * PX_PER_SECOND + 'px' }"
             @click.stop="emit('focusAudio')"
           >
-            <span class="cname">{{ bgm.name }}</span>
+            <span class="cname">{{ song.name }}</span>
           </button>
-          <button v-else type="button" class="lane-empty btn" @click.stop="emit('focusAudio')">{{ $t('studioUpdate.addBgm') }}</button>
+          <button v-if="!bgm?.length" type="button" class="lane-empty btn" @click.stop="emit('focusAudio')">{{ $t('studioUpdate.addBgm') }}</button>
         </div>
       </div>
     </div>

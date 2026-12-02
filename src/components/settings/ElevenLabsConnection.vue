@@ -80,6 +80,7 @@ async function check() {
     </div>
     <p v-if="busy" role="status">{{ $t('elevenLabs.checking') }}</p>
     <p v-else role="status">{{ status || $t(encryptedKey ? 'elevenLabs.keyStored' : 'elevenLabs.missingKey') }}</p>
+    <p>{{ $t('musicTrack.connection') }}</p>
   </form>
 </template>
 

@@ -1,4 +1,21 @@
 export default {
+  musicTrack: {
+    "title": "배경음 만들기",
+    "connection": "설정의 ElevenLabs 더빙 키를 사용해요. 키에서 Eleven Music 권한을 켜 주세요.",
+    "range": "음악 구간",
+    "custom": "직접 입력",
+    "draft": "장면에서 프롬프트 만들기",
+    "prompt": "영어 음악 프롬프트",
+    "working": "작업하고 있어요…",
+    "generate": "생성하고 타임라인에 넣기",
+    "fadeIn": "페이드 인(초)",
+    "fadeOut": "페이드 아웃(초)",
+    "duck": "대사가 있는 샷에서 음악을 줄여요",
+    "emptyPrompt": "프롬프트가 비어 있습니다. 영어 프롬프트를 입력해 주세요.",
+    "draftFailed": "장면 프롬프트를 만들지 못했습니다. 연결을 확인하거나 직접 입력해 주세요.",
+    "generateFailed": "배경음을 만들지 못했습니다. {message}",
+    "missingAsset": "배경음 파일을 찾을 수 없습니다. 편집에서 파일을 확인해 주세요."
+  },
   "generationCost": {
     "local": "로컬 생성(API 비용 없음)",
     "estimate": "예상 약 {amount}",
