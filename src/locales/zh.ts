@@ -4,6 +4,7 @@ export default {
   musicTrack: {
     "title": "生成背景音乐",
     "connection": "使用设置中的 ElevenLabs 配音密钥。请为密钥开启 Eleven Music 权限。",
+    "useConnection": "将音乐连接切换为 ElevenLabs",
     "range": "音乐区间",
     "custom": "手动输入",
     "draft": "根据场景起草提示词",
@@ -872,7 +873,7 @@ export default {
     "localMusic": "本地音乐",
     "localVideo": "本地视频",
     "music": "音乐",
-    "musicAdded": "背景音乐已投入音乐轨，可调整位置和长度",
+    "musicAdded": "已将背景音乐添加到音乐轨。请按需调整位置和长度。",
     "musicInPoint": "音乐入点（秒）",
     "musicSelected": "已选择背景音乐",
     "musicTrack": "音乐轨",

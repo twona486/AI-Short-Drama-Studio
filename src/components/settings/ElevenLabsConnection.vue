@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { dialogueLanguage } from '@/utils/dialogueLanguage'
-import { useProjectStore } from '@/stores'
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { useProjectStore, useSettingsStore } from '@/stores'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/i18n'
 import { desktop, isDesktop } from '@/services/desktop'
 import { elevenLabsRequest } from '@/services/ai/elevenLabsDesktop'
+import { ELEVENLABS_BASE_URL, ELEVENLABS_MUSIC_MODEL, isElevenLabsTts } from '@/services/ai/elevenLabsTts'
+import { getMusicConfig } from '@/services/ai/runtime'
 
 const project = useProjectStore()
+const settings = useSettingsStore()
 const props = defineProps<{ profileId: string; model: string; encryptedKey?: string }>()
 const emit = defineEmits<{ 'update:encryptedKey': [key: string | undefined] }>()
 const keyInput = ref('')
@@ -14,6 +17,19 @@ const busy = ref(false)
 const saving = ref(false)
 const status = ref('')
 let controller: AbortController | undefined
+const usingElevenLabsMusic = computed(() => getMusicConfig().elevenLabs)
+
+function useElevenLabsMusic() {
+  const existing = settings.config.musics.find(profile => isElevenLabsTts(profile))
+  if (existing) {
+    settings.selectMusic(existing.id)
+    return
+  }
+  settings.addMusic({
+    name: 'ElevenLabs', baseUrl: ELEVENLABS_BASE_URL, provider: 'elevenlabs',
+    model: ELEVENLABS_MUSIC_MODEL, models: [ELEVENLABS_MUSIC_MODEL]
+  })
+}
 
 watch(() => [props.profileId, props.model], () => {
   controller?.abort()
@@ -81,6 +97,9 @@ async function check() {
     <p v-if="busy" role="status">{{ $t('elevenLabs.checking') }}</p>
     <p v-else role="status">{{ status || $t(encryptedKey ? 'elevenLabs.keyStored' : 'elevenLabs.missingKey') }}</p>
     <p>{{ $t('musicTrack.connection') }}</p>
+    <button v-if="!usingElevenLabsMusic" type="button" @click="useElevenLabsMusic">
+      {{ $t('musicTrack.useConnection') }}
+    </button>
   </form>
 </template>
 

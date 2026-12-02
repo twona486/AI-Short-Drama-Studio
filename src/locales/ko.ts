@@ -1,7 +1,8 @@
 export default {
   musicTrack: {
     "title": "배경음 만들기",
-    "connection": "설정의 ElevenLabs 더빙 키를 사용해요. 키에서 Eleven Music 권한을 켜 주세요.",
+    "connection": "ElevenLabs 더빙 키를 음악 생성에도 사용해요. 키에 Eleven Music 권한을 켜 주세요.",
+    "useConnection": "음악 연결을 ElevenLabs로 바꾸기",
     "range": "음악 구간",
     "custom": "직접 입력",
     "draft": "장면에서 프롬프트 만들기",
@@ -1131,7 +1132,7 @@ export default {
     "localMusic": "로컬 음악",
     "localVideo": "로컬 영상",
     "music": "음악",
-    "musicAdded": "음악 트랙에 배경 음악을 추가했습니다. 원하는 위치와 길이로 맞춰 보십시오.",
+    "musicAdded": "음악 트랙에 배경음을 추가했습니다. 위치와 길이를 조정해 주세요.",
     "musicInPoint": "음악 시작점 (초)",
     "musicSelected": "배경 음악 선택됨",
     "musicTrack": "음악 트랙",
