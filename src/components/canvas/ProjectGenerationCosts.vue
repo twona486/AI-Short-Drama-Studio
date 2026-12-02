@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Project } from '@/types'
-import { formatGenerationUsd, summarizeGenerationCosts } from '@/services/ai/generationPricing'
+import { formatGenerationUsd, isLocalGeneration, summarizeGenerationCosts } from '@/services/ai/generationPricing'
 
 const props = defineProps<{ project: Project }>()
 const dialog = ref<HTMLDialogElement>()
@@ -11,7 +11,7 @@ const total = computed(() => summarizeGenerationCosts(entries.value))
 
 <template>
   <button type="button" class="cost-button" @click="dialog?.showModal()">
-    {{ $t('generationCost.title') }} · {{ total.count && total.count === total.unknown
+    {{ $t('generationCost.title') }} · {{ total.unknown && total.count === total.unknown + total.local
       ? $t('generationCost.unavailable') : formatGenerationUsd(total.usd) }}
   </button>
   <Teleport to="body">
@@ -20,7 +20,7 @@ const total = computed(() => summarizeGenerationCosts(entries.value))
         <h2 id="generation-cost-heading">{{ $t('generationCost.title') }}</h2>
         <form method="dialog"><button type="submit" class="cost-button">{{ $t('common.close') }}</button></form>
       </header>
-      <p><strong>{{ total.count && total.count === total.unknown ? $t('generationCost.unavailable')
+      <p><strong>{{ total.unknown && total.count === total.unknown + total.local ? $t('generationCost.unavailable')
         : $t('generationCost.total', { amount: formatGenerationUsd(total.usd) }) }}</strong></p>
       <p v-if="total.unknown">{{ $t('generationCost.unknown', { count: total.unknown }) }}</p>
       <p>{{ $t('generationCost.scope') }}</p>
@@ -39,7 +39,7 @@ const total = computed(() => summarizeGenerationCosts(entries.value))
             <td>{{ new Date(entry.timestamp).toLocaleString($i18n.locale) }}</td>
             <td>{{ entry.shotNumber ? $t('generationCost.shot', { number: entry.shotNumber }) : $t('generationCost.shared') }}</td>
             <td>{{ [entry.service, entry.model].filter(Boolean).join(' · ') }}</td>
-            <td>{{ entry.usd === null ? $t('generationCost.unavailable') : formatGenerationUsd(entry.usd, 4) }}</td>
+            <td>{{ isLocalGeneration(entry) ? $t('generationCost.local') : entry.usd === null ? $t('generationCost.unavailable') : formatGenerationUsd(entry.usd, 4) }}</td>
           </tr>
         </tbody>
       </table>

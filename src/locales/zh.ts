@@ -2,6 +2,7 @@ import ko from './ko'
 
 export default {
   "generationCost": {
+    "local": "本地生成（无 API 费用）",
     "estimate": "预计约 {amount}",
     "unavailable": "无法估算",
     "partial": "{estimate} · {count} 项无法估算",

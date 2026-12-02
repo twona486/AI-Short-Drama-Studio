@@ -46,6 +46,8 @@ export function estimateOpenAiImage(model: string, size: string, count: number):
 // Published API rates per thousand characters. Account credits and plan rates can vary.
 // https://elevenlabs.io/pricing/api (verified 2026-12-02)
 const ELEVEN_RATES: Record<string, number> = {
+  eleven_v4: 0.08,
+  eleven_v4_turbo: 0.04,
   eleven_v3: 0.08,
   eleven_multilingual_v2: 0.08,
   eleven_flash_v2: 0.04,
@@ -78,14 +80,23 @@ export function estimateApimartImage(model: string, count: number): GenerationEs
   return { service: 'APIMart', model, usd: rate === undefined ? null : rate * count }
 }
 
+export const LTX_DESKTOP_COST_SERVICE = "LTX Desktop"
+
+export function isLocalGeneration(cost: GenerationEstimate) {
+  // Older projects stored Desktop requests with a null estimate.
+  return cost.service === LTX_DESKTOP_COST_SERVICE
+}
+
 export function summarizeGenerationCosts(costs: readonly GenerationEstimate[]) {
   let usd = 0
   let unknown = 0
+  let local = 0
   for (const cost of costs) {
-    if (cost.usd === null) unknown++
+    if (isLocalGeneration(cost)) local++
+    else if (cost.usd === null) unknown++
     else usd += cost.usd
   }
-  return { usd, unknown, count: costs.length }
+  return { usd, unknown, local, count: costs.length }
 }
 
 export function formatGenerationUsd(usd: number, digits = usd >= 0.01 || usd === 0 ? 2 : 4) {

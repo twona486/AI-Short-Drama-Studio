@@ -24,6 +24,19 @@ test('unsupported pricing stays unknown and never counts as zero-priced usage', 
   ]
   assert.ok(missing.every((entry) => entry.usd === null))
   assert.deepEqual(summarizeGenerationCosts([...missing, estimateLtx('ltx-2-3-fast', '1080p', 6)]), {
-    usd: 0.36, unknown: 4, count: 5
+    usd: 0.36, unknown: 4, local: 0, count: 5
+  })
+})
+
+test('Eleven v4 estimates use the published v4 and Turbo rates', () => {
+  const text = '안'.repeat(1000)
+  assert.equal(estimateElevenLabs('eleven_v4', text).usd, 0.08)
+  assert.equal(estimateElevenLabs('eleven_v4_turbo', text).usd, 0.04)
+})
+
+test('new and historical LTX Desktop entries are local generation', () => {
+  const desktop = { service: 'LTX Desktop', model: 'ltx-2-5-fast', usd: 0 }
+  assert.deepEqual(summarizeGenerationCosts([desktop, { ...desktop, usd: null }, estimateLtx('unlisted', '720p', 5)]), {
+    usd: 0, unknown: 1, local: 2, count: 3
   })
 })
