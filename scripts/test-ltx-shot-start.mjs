@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { build, transform } from 'esbuild'
 
 const { outputFiles: [ltx] } = await build({ entryPoints: ['src/services/ai/ltxOptions.ts'], bundle: true, write: false, format: 'esm' })
@@ -8,7 +9,7 @@ const { ltxGenerationAspect } = await import('data:text/javascript;base64,' + Bu
 
 const { outputFiles: [still] } = await build({
   entryPoints: ['src/utils/videoStill.ts'], bundle: true, write: false, format: 'esm',
-  alias: { '@': new URL('../src', import.meta.url).pathname }
+  alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) }
 })
 const { usesLtxMotionFrames, reviewedLtxMotionFrames } = await import('data:text/javascript;base64,' + Buffer.from(still.contents).toString('base64'))
 
