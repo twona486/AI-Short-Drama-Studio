@@ -61,7 +61,7 @@ test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 
     const loudnessArgs = ['-nostats', '-i', 'music_0.mp3', '-map', '0:a:0', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-']
     assert.ok(nativeArgs(loudnessArgs).includes('ebur128=framelog=verbose'))
     assert.throws(() => nativeArgs(loudnessArgs.map(arg => arg === 'music_0.mp3' ? '../music_0.mp3' : arg)), /Invalid export output/)
-    assert.equal(DEFAULT_MUSIC_VOLUME, 0.4)
+    assert.equal(DEFAULT_MUSIC_VOLUME, 0.5)
     assert.equal(musicLoudnessGain('Integrated loudness:\n I: -70.0 LUFS'), 1)
     assert.equal(musicLoudnessGain('Integrated loudness:\n I: -40.0 LUFS'), 10 ** (6 / 20))
     let listener
@@ -85,7 +85,7 @@ test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 
       [{ start: 0, end: 0.7 }, { start: 4, end: 4.4 }])
     const normalized = musicMixFilter([{ ...song, assetId: 'song', normalizeLoudness: true, startTime: 0 }], 6,
       [], new Map([['song', 0.5]]))
-    assert.match(normalized, /volume='0\.2'/)
+    assert.match(normalized, /volume='0\.25'/)
     const args = nativeArgs([
       '-i', 'concated.mp4', '-stream_loop', '-1', '-i', 'music_0.mp3', '-stream_loop', '-1', '-i', 'music_1.mp3',
       '-filter_complex', graph, '-map', '[a]', '-c:a', 'aac', 'with_music.mp4'

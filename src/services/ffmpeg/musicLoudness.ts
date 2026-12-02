@@ -1,7 +1,7 @@
 import type { ExportFFmpeg } from './nativeExport'
 
-// 40% is about -8 dB. A track normalized to -23 LUFS plays at about -31 LUFS.
-export const DEFAULT_MUSIC_VOLUME = 0.4
+// 50% applies about -6 dB before fading and dialogue ducking.
+export const DEFAULT_MUSIC_VOLUME = 0.5
 export const MUSIC_TARGET_LUFS = -23
 
 export function musicLoudnessGain(summary: string) {
