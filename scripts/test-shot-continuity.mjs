@@ -43,6 +43,45 @@ test("새 커버리지 샷은 해당 샷의 편집 동작을 사용합니다", (
   assert.doesNotMatch(prompt, /exchange a promise/)
 })
 
+test("LTX 일반 영상은 구도 문장 대신 감정과 대사에 맞는 미세 동작을 보냅니다", () => {
+  const shot = {
+    duration: 8, shotSize: "close-up", audioMode: "tts",
+    voiceover: "Haru: さよなら…",
+    performanceDirection: "Haru fights back tears.",
+    videoPrompt: "Beat 1 (0–5s): Close-up holds on Haru. Beat 2 (5–8s): Pan toward Nagi."
+  }
+  assert.equal(ltxShotPrompt(shot, undefined, 5), [
+    "Use one very slow, subtle push-in, with barely any change in framing.",
+    "In 5 seconds, show only this action: The featured character takes one small, visible breath. Toward the end, they briefly lower their gaze, then return it to its opening target.",
+    "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame.",
+    "Keep prop ownership as in the opening frame. Any worn accessory stays on the same person and body position seen in the opening frame.",
+    "Facial performance: Haru fights back tears. Preserve the intended emotion.",
+    "Use natural environmental sound. Keep mouths at rest, with no speaking or lip-sync. Use no speech, ambient sound only."
+  ].join(" "))
+  assert.doesNotMatch(ltxShotPrompt(shot, undefined, 3), /Toward the end/)
+  assert.match(ltxShotPrompt({ ...shot, performanceDirection: "", voiceover: "Haru: Are you coming?", cameraMovement: "push" }),
+    /nearly still.*lifts their brows slightly/)
+  assert.match(ltxShotPrompt({ ...shot, performanceDirection: "", voiceover: "Haru: さよなら。" }),
+    /nearly still.*one small, visible breath/)
+})
+
+test("와이드 다인 샷과 립싱크는 기존 인원과 소품 위치를 고정합니다", () => {
+  const shot = {
+    duration: 8, shotSize: "wide", cameraMovement: "push", subjectIds: ["haru", "nagi", "fox"],
+    performanceDirection: "Nagi fights back tears.",
+    videoPrompt: "Beat 1 (0–8s): Nagi takes the fox mask from Haru.",
+    propState: "Haru passes the mask to Nagi."
+  }
+  for (const prompt of [ltxShotPrompt(shot), ltxLipSyncPrompt("Nagi", false, shot, 5)]) {
+    assert.match(prompt, /nearly still.*one small breath.*Everyone else holds their opening position/)
+    assert.match(prompt, /Keep existing props in their opening positions and with their opening owners/)
+    assert.doesNotMatch(prompt, /push-in|takes the fox mask|passes the mask/)
+  }
+  assert.match(ltxShotPrompt({
+    ...shot, shotSize: undefined, videoPrompt: "Beat 1 (0–8s): Wide eye-level composition. Nagi takes the fox mask."
+  }), /Everyone else holds their opening position/)
+})
+
 test("시작 프레임은 생략된 장면 참조와 세 인물 참조를 고정 순서로 보냅니다", () => {
   const project = {
     pipelineMode: "original",
@@ -122,6 +161,7 @@ test("LTX의 푸시인과 립싱크가 대화 시선을 유지하고 소품 전�
   const shot = {
     duration: 5, cameraMovement: "push", audioMode: "none", cameraSide: "reverse",
     eyeline: "Nagi looks at Haru",
+    performanceDirection: "Nagi fights back tears.",
     propState: "Haru holds the mask until Nagi takes it",
     videoPrompt: "Beat 1 (0–5s): Nagi takes the mask from Haru."
   }

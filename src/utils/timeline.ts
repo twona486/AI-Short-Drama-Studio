@@ -3,7 +3,7 @@ import { effectiveShotAudioMode, shotLipSyncDuration, shotPlaybackDuration } fro
 import { spokenTextOnly } from '@/services/ai/dialogue'
 import { buildCuesFromClips, parseSRT } from '@/services/ffmpeg/subtitle'
 
-export function timelineClipAssetId(project: Project, clip: TimelineClip): string | undefined {
+export function timelineClipAssetId(project: Project, clip: Pick<TimelineClip, "assetId" | "shotId">): string | undefined {
   if (clip.assetId) return clip.assetId
   const shot = project.shots.find((item) => item.id === clip.shotId)
   return shot?.videoAssetId || shot?.imageAssetId
@@ -13,10 +13,18 @@ export function clipLipSyncDuration(project: Project, clip: TimelineClip): numbe
   return shotLipSyncDuration(project.shots.find((shot) => shot.id === clip.shotId), timelineClipAssetId(project, clip))
 }
 
-export function clipCaptionDuration(project: Project, clip: TimelineClip): number {
-  const duration = clipLipSyncDuration(project, clip)
-  if (duration === undefined) return clip.duration
-  return Math.min(clip.duration, Math.max(0, duration - (clip.sourceIn || 0)) / (clip.speed || 1))
+export function clipCaptionTiming(project: Project, clip: Pick<TimelineClip, "assetId" | "shotId" | "startTime" | "duration"> & Partial<Pick<TimelineClip, "sourceIn" | "speed">>) {
+  const shot = project.shots.find((item) => item.id === clip.shotId)
+  const assetId = timelineClipAssetId(project, clip)
+  const speech = shotLipSyncDuration(shot, assetId)
+  if (speech === undefined) return { startTime: clip.startTime, duration: clip.duration }
+  const mode = shot && effectiveShotAudioMode(shot)
+  const lead = (assetId && mode !== 'tts' && mode !== 'none' && shot?.lipSyncSpeechStarts?.[assetId]) || 0
+  const sourceIn = clip.sourceIn || 0
+  const speed = clip.speed || 1
+  const offset = Math.min(clip.duration, Math.max(0, (lead - sourceIn) / speed))
+  const end = Math.min(clip.duration, (lead + speech - sourceIn) / speed)
+  return { startTime: clip.startTime + offset, duration: Math.max(0, end - offset) }
 }
 
 function captionDialogue(text = '') {
@@ -26,15 +34,15 @@ function captionDialogue(text = '') {
 export function buildTimelineCaptionCues(project: Project, clips = project.timeline) {
   if (clips.length) {
     return buildCuesFromClips(clips.map((clip) => ({
-      startTime: clip.startTime,
-      duration: clipCaptionDuration(project, clip),
+      ...clipCaptionTiming(project, clip),
       text: captionDialogue(project.shots.find((shot) => shot.id === clip.shotId)?.voiceover)
     })))
   }
   let startTime = 0
   return buildCuesFromClips(project.shots.map((shot) => {
     const duration = shotPlaybackDuration(shot)
-    const cue = { startTime, duration: Math.min(duration, shotLipSyncDuration(shot) ?? duration), text: captionDialogue(shot.voiceover) }
+    const timing = clipCaptionTiming(project, { shotId: shot.id, startTime, duration })
+    const cue = { ...timing, text: captionDialogue(shot.voiceover) }
     startTime += duration
     return cue
   }))
