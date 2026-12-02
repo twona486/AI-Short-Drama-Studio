@@ -77,6 +77,8 @@ export interface Shot {
    * 배경, 캐릭터와 의상 및 상태, 동작, 카메라 및 샷 크기, 조명과 색상 및 분위기.
    */
   visualPrompt: string
+  /** 영상의 주 동작, 화면에서 식별할 수 있는 주체와 방향 및 끝 상태. */
+  motionDirection?: string
   /** 프로젝트 전체 샷에 적용되는 분위기와 미학. */
   aesthetic?: string
   /** 빗소리, 배가 흔들리는 소리, 불이 타는 소리 등 효과음 묘사. */

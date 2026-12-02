@@ -29,7 +29,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
   assert.match(prompt, /nearly still, with only subtle natural drift/)
   assert.match(prompt, /In 5 seconds/)
   assert.match(prompt, /Nagi takes one bite/)
-  assert.match(prompt, /prop ownership/)
+  assert.match(prompt, /props in their opening state/)
   assert.doesNotMatch(prompt, /Beat|holds out|pinkies|each reference|moves closer|raises an empty hand/)
 })
 
@@ -65,21 +65,26 @@ test("LTX 일반 영상은 구도 문장 대신 감정과 대사에 맞는 미�
     /nearly still.*one small, visible breath/)
 })
 
-test("와이드 다인 샷과 립싱크는 기존 인원과 소품 위치를 고정합니다", () => {
+test("와이드 대사 샷과 립싱크는 배우와 소품의 큰 동작을 유지합니다", () => {
   const shot = {
-    duration: 8, shotSize: "wide", cameraMovement: "push", subjectIds: ["haru", "nagi", "fox"],
-    performanceDirection: "Nagi fights back tears.",
-    videoPrompt: "Beat 1 (0–8s): Nagi takes the fox mask from Haru.",
-    propState: "Haru passes the mask to Nagi."
+    duration: 8, shotSize: "wide", cameraMovement: "static", subjectIds: ["haru", "nagi", "fox"],
+    voiceover: "Nagi: 잠깐만요.", audioMode: "h3-dialogue",
+    motionDirection: "The boy in the blue kimono at screen left lifts the fox mask off the girl at screen right, ending with the mask in his own right hand at chest height.",
+    videoPrompt: "Beat 1 (0–8s): Nagi takes the fox mask from Haru."
   }
-  for (const prompt of [ltxShotPrompt(shot), ltxLipSyncPrompt("Nagi", false, shot, 5)]) {
-    assert.match(prompt, /nearly still.*one small breath.*Background participants keep their opening positions/)
-    assert.match(prompt, /Keep existing props in their opening positions and with their opening owners/)
-    assert.doesNotMatch(prompt, /push-in|takes the fox mask|passes the mask/)
-  }
-  assert.match(ltxShotPrompt({
-    ...shot, shotSize: undefined, videoPrompt: "Beat 1 (0–8s): Wide eye-level composition. Nagi takes the fox mask."
-  }), /Background participants keep their opening positions/)
+  const motion = [
+    "Keep the camera nearly still, with only subtle natural drift.",
+    `In 8 seconds, show only this action: ${shot.motionDirection} People uninvolved in the action stay at their opening positions and react subtly.`,
+    "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame.",
+    "Keep all props in their opening state except for changes specified in the action or prop continuity."
+  ]
+  assert.equal(ltxShotPrompt(shot), [...motion,
+    'Nagi says in Korean: "잠깐만요.". Synchronize only the speaking character’s mouth to each line.',
+    "Voice direction: Use a natural, clear conversational tone. Use natural environmental sound. Keep any background music subtle and below the dialogue."
+  ].join(" "))
+  assert.ok(ltxLipSyncPrompt("Nagi", false, shot).includes(shot.motionDirection))
+  assert.match(ltxShotPrompt({ ...shot, motionDirection: undefined }), /show only this action: Nagi takes the fox mask/)
+  assert.match(ltxShotPrompt({ ...shot, motionDirection: undefined, videoPrompt: "" }), /one small breath/)
 })
 
 test("시작 프레임은 생략된 장면 참조와 세 인물 참조를 고정 순서로 보냅니다", () => {

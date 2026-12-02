@@ -150,6 +150,8 @@ interface CoverageShot {
   speakerHint?: string
   speakerVoice?: string
   propFocus?: string
+  motionDirection?: string
+  largeMotionEndState?: string
 }
 
 export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: VideoCutProfile, language: DialogueLanguage = 'ko'): T[] {
@@ -207,6 +209,8 @@ export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: Vi
       angle,
       visualPrompt: `${framing}. ${sceneDetail}`.trim(),
       videoPrompt,
+      motionDirection: undefined,
+      largeMotionEndState: undefined,
       cameraMovement: index === 0 ? shot.cameraMovement : 'static',
       audioMode: voiceover ? shot.audioMode : 'none',
       speakerHint: undefined,

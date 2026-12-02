@@ -4,7 +4,7 @@ import { effectiveShotAudioMode, isVideoVoiceMode } from '@/utils/shot'
 import { baseAppearance } from '@/utils/baseAppearance'
 import { spokenTextOnly } from './dialogue'
 
-const SPEECH_DIRECTION = /\b(?:says?|speaks?|speaking|spoken|talks?|talking|asks?|replies|whispers?|shouts?|utters?|dialogue|narrat\w*|voice[- ]?over|lip[- ]?sync)\b|말한다|말해요|말하며|대사|내레이션/i
+const SPEECH_DIRECTION = /\b(?:speech|says?|speaks?|speaking|spoken|talks?|talking|asks?|replies|whispers?|shouts?|utters?|dialogue|narrat\w*|voice[- ]?over|lip[- ]?sync)\b|\b(?:mouth|lips?) (?:stays? |remains? )?(?:closed|at rest)\b|말한다|말해요|말하며|대사|내레이션/i
 
 function oneLine(text?: string) {
   return (text || '').replace(/\s+/g, ' ').trim()
@@ -36,12 +36,14 @@ export function ltxShotSpeechTooFast(shot: Shot | undefined, seconds: number) {
 
 const BEAT = /(?:\bBeat\s+\d+\s*\()?\b(\d+(?:\.\d+)?)\s*s?\s*[-–—~]\s*(\d+(?:\.\d+)?)s\)?\s*:/gi
 
-const FRAMING = /^(?:(?:the |a )?(?:camera|locked-off camera|close[- ]?up|medium|wide|long shot|over[- ]the[- ]shoulder|insert|still in|without changing angle|composition)\b|.*\bcamera framing\b)/i
+const FRAMING = /^(?:(?:the |a )?(?:camera|locked-off camera|pan(?:s|ning)?|tilt(?:s|ing)?|same (?:wide |medium )?framing|start with|focus (?:begins|shifts)|close[- ]?up|medium|wide|long shot|over[- ]the[- ]shoulder|insert|still in|without changing angle|composition)\b|.*\bcamera framing\b)/i
 const EMOTIONAL_PEAK = /\b(?:fights? back tears|tearful|grief|devastated|anguished|desperate|emotion(?:al)? (?:peaks?|builds?|climax)|(?:eyes|expression|jaw) tightens?)\b|울먹|오열|절박|감정.{0,8}고조/i
 const TENSION = /\b(?:nervous|tense|anxious|hesitat\w*|afraid|fearful|anger|angry)\b|긴장|불안|망설|분노/i
 const WARMTH = /\b(?:relieved|relief|warmth|gentle smile|fond|affection\w*)\b|안도|다정|따뜻/i
 const WIDE = /\b(?:wide|long shot|establishing shot|ews|ws)\b|와이드|롱샷|원경/i
 const REFLECTIVE_DIALOGUE = /\b(?:goodbye|farewell|sorry)\b|미안|잘 가|さようなら|さよなら|ごめん/iu
+
+const SPEECH_TAIL = /[,;]\s+(?:and\s+)?(?:then\s+)?(?:she |he |they )?(?:says?|asks?|replies|speaks?|whispers?)\b[^.!?\n]*/gi
 
 function shotAction(prompt: string | undefined, duration: number, spoken: string[]) {
   const source = prompt || ""
@@ -56,11 +58,11 @@ function shotAction(prompt: string | undefined, duration: number, spoken: string
       ? [clean.slice(beat.index! + beat[0].length, beats[index + 1]?.index)]
       : []).join("\n")
     : segment ? "" : clean
-  return oneLine(withoutSpeech(visible, spoken).split(/\r?\n|(?<=[.!?。！？])\s+/u)
+  return oneLine(withoutSpeech(visible.replace(SPEECH_TAIL, ""), spoken).split(/\r?\n|(?<=[.!?。！？])\s+/u)
     .find(sentence => sentence.trim() && !FRAMING.test(sentence.trim())))
 }
 
-function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], lipSync = false) {
+function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[]) {
   const performance = oneLine(shot?.performanceDirection)
   const ending = spoken.at(-1) || ""
   const peak = EMOTIONAL_PEAK.test(performance)
@@ -70,7 +72,12 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], l
   const camera = !wide && peak
     ? "Use one very slow, subtle push-in, with barely any change in framing."
     : "Keep the camera nearly still, with only subtle natural drift."
-  if (ensemble) return {
+  const directedAction = /Show only segment/i.test(shot?.videoPrompt || "") ? undefined : shot?.motionDirection
+  const physical = directedAction !== undefined
+    ? oneLine(withoutSpeech(directedAction.replace(SPEECH_TAIL, ""), spoken))
+    : shotAction(shot?.videoPrompt, duration, spoken) || shotAction(shot?.compiledVideoPrompt, duration, spoken)
+  if (ensemble && !physical) return {
+    physical,
     camera,
     ensemble,
     action: "The featured character takes one small breath. Background participants keep their opening positions and react with small changes in gaze or expression as directed by the shot."
@@ -79,8 +86,6 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], l
   const hesitant = TENSION.test(performance) || /(?:…|\.{3})/u.test(ending) || REFLECTIVE_DIALOGUE.test(ending)
   const questioning = /[?？]$/u.test(ending)
   const wristDetail = /\b(?:bracelet|wristband|wristwatch)\b|팔찌|손목시계/i.test(shot?.propFocus || "")
-  const physical = !spoken.length && !lipSync && (shotAction(shot?.videoPrompt, duration, spoken) ||
-    shotAction(shot?.compiledVideoPrompt, duration, spoken))
   const motion = peak || hesitant ? "The featured character takes one small, visible breath."
     : wristDetail ? "The featured character makes a small finger movement at the wrist already in view."
     : questioning ? "The featured character lifts their brows slightly."
@@ -90,10 +95,10 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], l
     : wristDetail ? "Toward the end, they lift their eyes slightly."
     : "Toward the end, their shoulders relax slightly."
   const backgroundReaction = (shot?.subjectIds?.length ?? 0) > 2
-    ? 'Background participants stay at their assigned depth and respond subtly with gaze or posture.'
+    ? 'People uninvolved in the action stay at their opening positions and react subtly.'
     : ''
   const action = [physical || motion, backgroundReaction, duration >= 5 && !physical ? settle : ""].filter(Boolean).join(" ")
-  return { camera, ensemble, action }
+  return { camera, ensemble, physical, action }
 }
 
 function futurePropDirection(shot?: Shot) {
@@ -107,8 +112,10 @@ export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot
   const mode = effectiveShotAudioMode(shot)
   const lines = spokenLines(shot.voiceover || '')
   const spoken = lines.map(({ words }) => words)
-  const { action, camera, ensemble } = ltxMotion(shot, duration, spoken)
-  const props = ensemble
+  const { action, camera, ensemble, physical } = ltxMotion(shot, duration, spoken)
+  const props = physical
+    ? "Keep all props in their opening state except for changes specified in the action or prop continuity."
+    : ensemble
     ? "Keep existing props in their opening positions and with their opening owners."
     : shot.propState
       ? `Prop continuity: ${oneLine(shot.propState)}. Retain the opening ownership and placement until the indicated action transfers the prop.`
@@ -117,7 +124,7 @@ export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot
     ? `Keep eyes away from the lens and follow these eyelines: ${oneLine(shot.eyeline)}.`
     : ""
   const performance = ltxFacialPerformance(shot)
-  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} ${FRAME_CONTINUITY}`, props, futurePropDirection(shot), gaze, performance].filter(Boolean).join(' ')
+  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} ${FRAME_CONTINUITY}`, props, physical && shot.propState && `Prop continuity: ${oneLine(shot.propState)}.`, futurePropDirection(shot), gaze, performance].filter(Boolean).join(' ')
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
@@ -153,7 +160,7 @@ function ltxFacialPerformance(shot?: Shot) {
 
 export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean, shot?: Shot, duration = shot?.duration ?? 5) {
   const spoken = spokenLines(shot?.voiceover || "").map(({ words }) => words)
-  const { action, camera, ensemble } = ltxMotion(shot, duration, spoken, true)
+  const { action, camera, ensemble, physical } = ltxMotion(shot, duration, spoken)
   const performance = ltxFacialPerformance(shot)
   const directed = shot && (shot.cameraSide || shot.screenSide || shot.foreground || ensemble)
   const target = !directed && focusedFrame ? `${speaker}, centered in a medium close-up,` : speaker
@@ -163,7 +170,8 @@ export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean, shot?: 
   return [`${target} speaks naturally in sync with the input audio. Keep the mouth clearly visible in one continuous take.`,
     gaze, camera, `In ${duration} seconds, show only this action: ${action}`,
     "Keep the mouth at rest during silence.", FRAME_CONTINUITY,
-    ensemble && "Keep existing props in their opening positions and with their opening owners.", futurePropDirection(shot), performance].filter(Boolean).join(" ")
+    physical && shot?.propState && `Prop continuity: ${oneLine(shot.propState)}.`,
+    ensemble && !physical && "Keep existing props in their opening positions and with their opening owners.", futurePropDirection(shot), performance].filter(Boolean).join(" ")
 }
 
 export function ltxLipSyncFramePrompt(speaker: string, scene?: string) {
