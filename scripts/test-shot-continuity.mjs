@@ -11,8 +11,8 @@ const vite = await createServer({
 after(() => vite.close())
 
 const { ltxShotPrompt, ltxLipSyncPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
-const { collectOpeningFrameRefs, collectShotKeyframeRefIds, resolveOpeningRoles } = await vite.ssrLoadModule("/src/utils/consistency.ts")
-const { activeSceneMasterId, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
+const { collectOpeningFrameRefs, collectShotKeyframeRefIds, missingOpeningIdentityRefs, resolveOpeningRoles } = await vite.ssrLoadModule("/src/utils/consistency.ts")
+const { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
 const { defaultShotFramePrompts, shotFrameSendPrompt } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
@@ -198,4 +198,43 @@ test("잘못 지정된 초점과 전경을 대사의 화자 및 상대 참조에
   assert.match(wide, /exactly 2 specified characters/)
   assert.match(wide, /The bridge at dusk/)
   assert.doesNotMatch(wide, /A procession forms/)
+})
+
+
+test("초점과 전경이 지정된 3인 샷도 세 사람의 지시와 참조를 보내고 참조 누락을 찾습니다", () => {
+  const subjects = [
+    { id: "haru", name: "Haru", wardrobe: "white shirt, fox mask", designSheetAssetId: "haru-sheet" },
+    { id: "nagi", name: "Nagi", wardrobe: "white kimono, bell bracelet", designSheetAssetId: "nagi-sheet" },
+    { id: "foxgirl", name: "Kitsune Girl", wardrobe: "red hakama", designSheetAssetId: "foxgirl-sheet" }
+  ]
+  const project = { subjects, shots: [], settings: { aspectRatio: "16:9" }, pipelineMode: "original" }
+  const shot = {
+    index: 0, duration: 4, title: "작별", subjectIds: subjects.map(person => person.id),
+    shotSize: "wide", cameraSide: "reverse", blocking: "Kitsune Girl stands behind Haru and Nagi.",
+    openingRoles: { focusId: "haru", foregroundId: "nagi", leftId: "haru", rightId: "nagi" },
+    openingProps: [{ name: "fox mask", ownerId: "nagi", placement: "in her right hand", visible: true }],
+    performanceDirection: "Haru fights back tears, with tense lips and no smile."
+  }
+  const { ids } = collectOpeningFrameRefs(shot, project)
+  assert.deepEqual(ids, ["haru-sheet", "nagi-sheet", "foxgirl-sheet"])
+  const prompt = shotFrameSendPrompt(shot, project, "start", { referenceIds: ids, aspectRatio: "16:9" })
+  assert.match(prompt, /exactly 3 specified characters/)
+  assert.match(prompt, /Character C is Kitsune Girl.*Image 3/)
+  assert.doesNotMatch(prompt, /Only Character A has a clearly visible face/)
+  assert.match(prompt, /fixed outfit: white shirt\./)
+  assert.match(prompt, /fixed outfit: white kimono\./)
+  assert.match(prompt, /fox mask: Character B, in her right hand/)
+  assert.match(prompt, /fights back tears/)
+  assert.match(prompt, /references only for identity/)
+  assert.match(ltxShotPrompt(shot), /fights back tears/)
+  assert.match(ltxLipSyncPrompt("Haru", false, shot), /fights back tears/)
+  assert.deepEqual(missingOpeningIdentityRefs(shot, project, ids.slice(0, 2)), ["Kitsune Girl"])
+  assert.deepEqual(missingOpeningIdentityRefs(shot, project, ids), [])
+  const master = sceneMasterEditPrompt(
+    { ...shot, visualPrompt: "Kitsune Girl blocks a yokai procession. Red lanterns light the bridge." },
+    [], undefined, subjects.map(person => person.name), openingCastDirection(shot, project, ids)
+  )
+  assert.match(master, /Red lanterns light the bridge/)
+  assert.match(master, /exactly 3 specified characters/)
+  assert.doesNotMatch(master, /yokai procession/)
 })

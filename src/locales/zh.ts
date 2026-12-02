@@ -2602,6 +2602,7 @@ export default {
     "generatePropViewsWithRefs": "生成道具多角度图（{count} 张参考）...",
     "generateKeyPropWithRefs": "生成关键道具图（{count} 张参考）...",
     "generateSceneWithRefs": "生成场景锚点图（{count} 张参考）...",
+    "openingCastMissing": "第 {number} 镜的起始帧缺少角色参考图（{names}）。请检查角色设定图和图像连接的参考图数量上限。",
     "openingRoleConflict": "第 {number} 镜的说话人与角色安排不一致。请确认起始帧的角色和左右位置。",
     "frameFailed": "第 {number} 镜{frame}没画出来：{reason}",
     "invalidFrame": "{frame}文件无效：{reason}",

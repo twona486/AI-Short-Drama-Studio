@@ -26,7 +26,7 @@ import {
   resolveOpeningRoles,
   subjectsForShot
 } from '@/utils/consistency'
-import { openingCastDirection, openingDirection, openingExpression } from './sceneMaster'
+import { openingCastDirection, openingCompositionText, openingDirection, openingExpression } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
@@ -311,14 +311,10 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const aspect = `Use exactly a ${ar} aspect ratio for the entire image.`
   const still = 'Output a single complete still. Avoid panels, collages, numbering, text, and dialogue subtitles. Preserve any explicitly requested Korean on-screen text verbatim.'
   const roles = resolveOpeningRoles(shot, project.subjects ?? [])
-  const directedClose = Boolean(roles?.focus && roles.foreground)
+  const directedClose = Boolean(roles?.focus && roles.foreground && openingFrameCast(shot, project).length <= 2)
   const ensemble = Boolean(shot.openingRoles && roles?.left && roles.right && !directedClose)
-  const openingText = (text: string) => ensemble
-    ? text.split(/(?<=[.!?。！？])\s+/u).filter(sentence =>
-      !/\b(?:crowd|procession|passersby|extras)\b|군중|행렬|人群|队伍/i.test(sentence)).join(' ')
-    : text
-  const startState = directedClose ? '' : openingText(start)
-  const startVisual = directedClose ? '' : openingText(openingVisual)
+  const startState = directedClose ? "" : openingCompositionText(shot, start)
+  const startVisual = directedClose ? "" : openingCompositionText(shot, openingVisual)
   const startPrompt = [
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
@@ -366,7 +362,7 @@ export function shotFrameSendPrompt(
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
   const roles = which === 'start' ? resolveOpeningRoles(shot, project.subjects ?? []) : undefined
   const direction = which === 'start' ? [
-    openingDirection(shot, Boolean((roles?.focus && roles.foreground) || (shot.openingRoles && roles?.left && roles.right))),
+    openingDirection(shot, Boolean((roles?.focus && roles.foreground && openingFrameCast(shot, project).length <= 2) || (shot.openingRoles && roles?.left && roles.right))),
     openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids),
     openingExpression(shot)
   ].filter(Boolean).join('\n') : ''
