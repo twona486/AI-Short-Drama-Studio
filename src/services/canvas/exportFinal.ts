@@ -111,7 +111,8 @@ export async function generateFinalCut(
     if (blob) voiceoverAudioMap.set(clip.id, blob)
   }
 
-  const { width, height } = finalExportSize(options?.aspect ?? p.settings.aspectRatio, options?.scale)
+  const aspect = options?.aspect ?? p.settings.aspectRatio
+  const { width, height } = finalExportSize(aspect, options?.scale)
   const exportTimeline = isSpeech
     ? working.map((clip) => ({ ...clip, transitionIn: 'none' as const, transitionDuration: 0 }))
     : working
@@ -125,6 +126,7 @@ export async function generateFinalCut(
     height,
     fps: p.settings.fps,
     captionStyle: p.settings.captionStyle,
+    fillVideoFrame: aspect === '21:9',
     burnCaptions: p.settings.burnCaptions !== false,
     captionCues,
     captionBg: p.settings.captionBg,

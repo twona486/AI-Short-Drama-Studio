@@ -34,6 +34,13 @@ const { validateToolAction } = await vite.ssrLoadModule('/src/services/canvas/to
 const { recommendElevenLabsVoice } = await vite.ssrLoadModule('/src/services/ai/elevenLabsTts.ts')
 const { translateShotDialogue } = await vite.ssrLoadModule('/src/services/ai/dialogueTranslation.ts')
 
+
+test('21:9 영상은 비율을 유지한 채 가운데를 자르고 기본 영상은 여백을 유지합니다', async () => {
+  const { buildVideoFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/export.ts')
+  assert.match(buildVideoFilter(1920, 822, 30, 1, true), /increase.*crop=1920:822/)
+  assert.match(buildVideoFilter(1280, 720, 30, 1), /decrease.*pad=1280:720/)
+})
+
 test('기존 LTX 영상의 후반 더빙은 원음을 끄고 일반 샷 환경음은 유지합니다', () => {
   const shots = [
     { id: 'dub', index: 0, duration: 6, voiceover: '나기: 待って！', audioMode: 'tts', videoAssetId: 'source', audioAssetId: 'spoken' },

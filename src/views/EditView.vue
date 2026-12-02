@@ -1058,6 +1058,7 @@ function goBack() {
             <div class="frame"  :style="{ aspectRatio: previewRatio, width: `min(100cqw, calc(100cqh * ${previewRatio}))` }" @click="onFrameClick">
               <video
                 v-show="sourcePreviewUrl"
+                :class="{ 'fill-frame': previewAspect === '21:9' }"
                 ref="sourcePlayer"
                 :key="previewLoadKey"
                 :src="sourcePreviewUrl"
@@ -1315,6 +1316,7 @@ function goBack() {
 .frame { position: relative; max-width: 100%; max-height: 100%; overflow: hidden; border: 1px solid var(--nb-line-3); border-radius: 10px; background: var(--nb-screen, #05070a); box-shadow: var(--nb-e3); }
 .frame.tall { width: min(100cqw, calc(100cqh * 9 / 16)); aspect-ratio: 9 / 16; }
 .frame.wide { width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; }
+.frame video.fill-frame { object-fit: cover; }
 .frame video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .frame-empty { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 8px; color: var(--nb-t4); font-size: 12px; }
 .rec { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 5px; font-family: var(--nb-font-mono, ui-monospace, monospace); font-size: 10px; color: var(--nb-t2); }
