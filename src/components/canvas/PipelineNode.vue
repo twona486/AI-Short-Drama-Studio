@@ -229,7 +229,7 @@ const durationLabel = computed(() => {
   const actual =
     playbackDuration.value ||
     (meta && 'duration' in meta && Number(meta.duration) > 0 ? Number(meta.duration) : 0)
-  const d = shotLipSyncDuration(shot.value, assetId.value || undefined) ?? (actual > 0 ? actual : shot.value?.duration)
+  const d = actual > 0 ? actual : shotLipSyncDuration(shot.value, assetId.value || undefined) ?? shot.value?.duration
   if (!d || d <= 0) return ''
   return Number.isInteger(d) ? `${d}s` : `${Number(d).toFixed(1)}s`
 })

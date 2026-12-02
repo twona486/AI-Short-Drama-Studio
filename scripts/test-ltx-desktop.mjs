@@ -401,7 +401,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   const persisted = []
   context.mock.method(project, 'save', async () => {
     const shot = project.current.shots[0]
-    persisted.push({ id: shot.videoTaskId, duration: shot.lipSyncTask?.duration })
+    persisted.push({ id: shot.videoTaskId, duration: shot.lipSyncTask?.duration, playback: shot.lipSyncTask?.playbackDuration })
   })
   const shot = {
     id: 'shot1', index: 0, title: '인사', duration: 6, cameraMovement: 'push',
@@ -442,10 +442,10 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(uploaded[1].body.toString(), 'hello')
   const wav = uploaded[0].body
   assert.equal(wav.readUInt32LE(24), 24_000)
-  assert.equal(wav.readUInt32LE(40), 116_000)
+  assert.equal(wav.readUInt32LE(40), 196_000)
   const pcm = wav.subarray(44)
   assert.deepEqual(pcm, Buffer.concat([
-    Buffer.alloc(110_400, 1), Buffer.alloc(5_600)
+    Buffer.alloc(110_400, 1), Buffer.alloc(85_600)
   ]))
   for (const samples of [48_000, 49_000, 49_001, 55_200, 57_000, 72_000]) {
     const source = Uint8Array.from(pcmToWav(Buffer.alloc(samples * 2, 1)).wav).buffer
@@ -455,15 +455,23 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
     assert.ok(generatedFrames / 24 >= duration)
     assert.ok(uploadDuration - duration <= 0.4)
   }
+  const shortSpeech = Uint8Array.from(pcmToWav(Buffer.alloc(38_400, 1)).wav).buffer
+  const paced = joinLipSyncWavs([shortSpeech], { shotDuration: 2, maxUploadDuration: 10 })
+  assert.equal(paced.duration, 0.8)
+  assert.equal(paced.playbackDuration, 3.5)
+  assert.ok(paced.uploadDuration > paced.playbackDuration)
+  const capped = joinLipSyncWavs([shortSpeech], { shotDuration: 20, maxUploadDuration: 4 })
+  assert.ok(capped.uploadDuration <= 4)
+  assert.ok(capped.playbackDuration > 3.5)
   assert.match(submitted[0].params.prompt, /Minji \(Short hair and a blue jacket\) looks at the camera and speaks/)
   assert.doesNotMatch(submitted[0].params.prompt, /beat|silent|no speech|mouth closed|wide shot/i)
   assert.equal(requests.filter(({ kind }) => kind === 'submitAudio').length, 1)
   assert.equal(requests.filter(({ kind }) => kind === 'submit').length, 0)
   assert.doesNotMatch(submitted[0].params.prompt, /[가-힣\n]/)
-  assert.deepEqual(persisted, [{ id: 'ltx-desktop:lip-job', duration: 2.3 }, { id: undefined, duration: undefined }])
-  assert.equal(shotPlaybackDuration(project.current.shots[0]), 2.3)
+  assert.deepEqual(persisted, [{ id: 'ltx-desktop:lip-job', duration: 2.3, playback: 4 }, { id: undefined, duration: undefined, playback: undefined }])
+  assert.equal(shotPlaybackDuration(project.current.shots[0]), 4)
   assert.equal(project.current.shots[0].duration, 6)
-  assert.equal(project.current.timeline[0].duration, 2.3)
+  assert.equal(project.current.timeline[0].duration, 4)
   assert.match(project.current.captionSrt, /00:00:02,300/)
   assert.deepEqual(clipAudioSelection(project.current, { ...project.current.timeline[0], voiceAssetId: 'old-dub' }, false), {
     keepSource: true, embeddedLipSync: true, voiceAssetId: undefined
@@ -479,7 +487,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(isLipSyncShot({ ...switched, audioMode: undefined, audioAssetId: 'legacy-dub' }), false)
   assert.equal(needsExternalTts({ ...switched, voiceover: ' ' }, project.current), false)
   assert.equal(needsExternalTts(switched, { pipelineMode: 'smart-speech', speechWorkflow: { mode: 'digital-human' } }), false)
-  assert.equal(shotPlaybackDuration(switched), 2.3)
+  assert.equal(shotPlaybackDuration(switched), 4)
   assert.equal(clipCaptionDuration(project.current, clip), 2.3)
   for (const keepAmbient of [true, false]) {
     assert.deepEqual(clipAudioSelection(project.current, clip, keepAmbient), {
@@ -499,10 +507,11 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
     })
   }
 
-  project.updateShot(shot.id, { videoTaskId: 'ltx-desktop:lip-job', lipSyncTask: { id: 'ltx-desktop:lip-job', duration: 2.3 } })
+  project.updateShot(shot.id, { videoTaskId: 'ltx-desktop:lip-job', lipSyncTask: { id: 'ltx-desktop:lip-job', duration: 2.3, playbackDuration: 3.9 } })
   requests.length = 0
   await generateShotVideo(project.current.shots[0])
   assert.deepEqual(requests.map(({ kind }) => kind), ['status', 'download'])
+  assert.equal(shotPlaybackDuration(project.current.shots[0]), 3.9)
   assert.equal(generated.length, 1)
   assert.equal(frameReads, 1)
 

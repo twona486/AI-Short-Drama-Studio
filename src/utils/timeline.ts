@@ -34,7 +34,7 @@ export function buildTimelineCaptionCues(project: Project, clips = project.timel
   let startTime = 0
   return buildCuesFromClips(project.shots.map((shot) => {
     const duration = shotPlaybackDuration(shot)
-    const cue = { startTime, duration, text: captionDialogue(shot.voiceover) }
+    const cue = { startTime, duration: Math.min(duration, shotLipSyncDuration(shot) ?? duration), text: captionDialogue(shot.voiceover) }
     startTime += duration
     return cue
   }))

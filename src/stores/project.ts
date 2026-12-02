@@ -26,7 +26,7 @@ import { useSettingsStore } from './settings'
 import { ltxGenerationAspect } from '@/services/ai/ltxOptions'
 import { ltxDesktopAudioResolution, ltxDesktopModel } from '@/services/ai/ltxDesktopOptions'
 import { videoDurationCapability } from '@/services/ai/capabilities/video'
-import { compatibleShotAudioMode, effectiveShotAudioMode, isDigitalHumanSpeechProject, pushHistory, shotPlaybackDuration } from '@/utils/shot'
+import { compatibleShotAudioMode, effectiveShotAudioMode, isDigitalHumanSpeechProject, pushHistory, shotLipSyncDuration, shotPlaybackDuration } from '@/utils/shot'
 import { rebuildCanvasGraph } from '@/services/canvas/layout'
 import { removeCanvasNodeReference } from '@/services/canvas/references'
 import { toSRT } from '@/services/ffmpeg/subtitle'
@@ -428,7 +428,7 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /** 영상을 샷에 연결한다. 이전 영상은 리소스 라이브러리와 이력에 남긴다. */
-  function assignShotVideo(shotId: ID, assetId: ID, lipSyncDuration?: number) {
+  function assignShotVideo(shotId: ID, assetId: ID, lipSyncDuration?: number, playbackDuration?: number) {
     if (!current.value) return
     const shot = current.value.shots.find((s) => s.id === shotId)
     if (!shot) return
@@ -437,16 +437,19 @@ export const useProjectStore = defineStore('project', () => {
     const lipSyncVideos = lipSyncDuration
       ? { ...shot.lipSyncVideos, [assetId]: lipSyncDuration }
       : shot.lipSyncVideos
-    const nextDuration = shotPlaybackDuration({ ...shot, videoAssetId: assetId, lipSyncVideos })
+    const lipSyncVideoPlayback = playbackDuration
+      ? { ...shot.lipSyncVideoPlayback, [assetId]: playbackDuration }
+      : shot.lipSyncVideoPlayback
+    const nextDuration = shotPlaybackDuration({ ...shot, videoAssetId: assetId, lipSyncVideos, lipSyncVideoPlayback })
     const changedDuration = previousDuration !== nextDuration
-    const autoCaptions = changedDuration && current.value.captionSrt &&
+    const changedSpeech = shotLipSyncDuration(shot) !== lipSyncVideos?.[assetId]
+    const autoCaptions = (changedDuration || changedSpeech) && current.value.captionSrt &&
       current.value.captionSrt === toSRT(buildTimelineCaptionCues(current.value))
-    updateShot(shotId, { videoAssetId: assetId, videoHistoryIds, lipSyncVideos, status: 'video-generated' })
+    updateShot(shotId, { videoAssetId: assetId, videoHistoryIds, lipSyncVideos, lipSyncVideoPlayback, status: 'video-generated' })
 
-    if (!changedDuration) return
     const timeline = current.value.timeline
-    const synced = timeline.filter((clip) => clip.shotId === shotId && !clip.assetId &&
-      !clip.sourceIn && (clip.speed ?? 1) === 1 && Math.abs(clip.duration - previousDuration) < 0.001)
+    const synced = changedDuration ? timeline.filter((clip) => clip.shotId === shotId && !clip.assetId &&
+      !clip.sourceIn && (clip.speed ?? 1) === 1 && Math.abs(clip.duration - previousDuration) < 0.001) : []
     if (synced.length) {
       current.value.timeline = timeline.map((clip) => {
         const shift = synced.filter((item) => item.id !== clip.id && item.startTime + item.duration <= clip.startTime + 0.001).length

@@ -1694,6 +1694,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     let lipSyncPrompt: string | undefined
     let first: Blob | undefined
     let lipSyncDuration = resuming && shot.lipSyncTask?.id === resumeTaskId ? shot.lipSyncTask?.duration : undefined
+    let playbackDuration = lipSyncDuration ? shot.lipSyncTask?.playbackDuration : undefined
     if (!resuming && wantsLipSync) {
       const lines = openAiLipSyncLines(shot, p)
       if (!lines.length) throw new Error(translate('lipSync.noDialogue'))
@@ -1719,18 +1720,19 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, { elevenLabsSentText: result.elevenLabsRequest.text })
       }
       const wav = await result.blob.arrayBuffer()
+      const max = project.shotLipSyncLimit(shot) || ltxDesktopAudioMax(ltxDesktopAudioResolution(videoResolution))
       let joined: ReturnType<typeof joinLipSyncWavs>
       try {
-        joined = joinLipSyncWavs([wav])
+        joined = joinLipSyncWavs([wav], { shotDuration: shot.duration, maxUploadDuration: max })
       } catch (error) {
         if (error instanceof LipSyncWavError) throw new Error(translate(`providerRequestErrors.${error.kind}`))
         throw error
       }
-      const max = project.shotLipSyncLimit(shot) || ltxDesktopAudioMax(ltxDesktopAudioResolution(videoResolution))
       if (joined.duration > max) throw new Error(translate('lipSync.tooLong', { actual: joined.duration.toFixed(2), max }))
       if (joined.uploadDuration > max) throw new Error(translate('lipSync.paddingTooLong', { max }))
       lipSyncWav = joined.wav
       lipSyncDuration = joined.duration
+      playbackDuration = joined.playbackDuration
       ensureNotCancelled(signal)
       if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
       first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, directed ? undefined : {
@@ -1764,7 +1766,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, {
           videoTaskId, videoProfileId: profile?.id,
           candidateVideoTask: generation ? { id: videoTaskId, generation } : undefined,
-          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration } : undefined
+          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration } : undefined
         })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId, videoProfileId: profile?.id })
         await project.save()
@@ -1787,7 +1789,10 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       shotId: shot.id
     })
     if (project.current?.id === p.id) {
-      project.assignShotVideo(shot.id, asset.id, lipSyncDuration)
+      const measuredDuration = asset.kind === "video" && Number.isFinite(asset.duration) && asset.duration > 0
+        ? asset.duration : undefined
+      const playback = playbackDuration && measuredDuration ? Math.min(playbackDuration, measuredDuration) : playbackDuration
+      project.assignShotVideo(shot.id, asset.id, lipSyncDuration, playback)
       project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
       if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
       await project.save()
@@ -2724,6 +2729,8 @@ function mergeShotAssets(next: Shot[], prev: Shot[]): Shot[] {
       audioAssetId: old.audioAssetId,
       imageHistoryIds: old.imageHistoryIds,
       videoHistoryIds: old.videoHistoryIds,
+      lipSyncVideos: old.lipSyncVideos,
+      lipSyncVideoPlayback: old.lipSyncVideoPlayback,
       candidateReviews: old.candidateReviews,
       audioHistoryIds: old.audioHistoryIds,
       referenceAssetIds: old.referenceAssetIds,
