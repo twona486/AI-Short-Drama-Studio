@@ -1,3 +1,4 @@
+import { CINEMA_SAFE_FRAMING } from '@/utils/cinemaCrop'
 import { isPanelFrameImage } from "@/utils/frameImage"
 import { useToastStore } from "@/stores/toast"
 import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
@@ -929,7 +930,7 @@ async function renderShotFrame(
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
   const wideCrop = aspectRatio === '21:9' || shotNodeAspect(project.current, shot.id, 'shotVideo') === '21:9'
   const prompt = wideCrop
-    ? `${framePrompt} Protect the centered 21:9 crop: in a 16:9 source, keep full heads from crown to chin, eyelines and featured objects inside the middle 75% of the frame height. Leave the top and bottom 12.5% for expendable background. Keep this framing for close-ups too.`
+    ? `${framePrompt} ${CINEMA_SAFE_FRAMING}`
     : framePrompt
   const size = imageGenSize('shot', aspectRatio)
   const word = which === 'start' ? translate('canvasRunner.firstFrame') : translate('canvasRunner.lastFrame')

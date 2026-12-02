@@ -1,3 +1,4 @@
+import { detectCinemaFaces } from './cinema-crop'
 import { registerNativeFFmpeg } from './native-ffmpeg'
 import { registerRealEsrgan } from './real-esrgan'
 import { decryptSecret, encodeSettings, encryptSecret, readSettings, waitForSettingsKey, writeSettings } from './settings-storage'
@@ -518,6 +519,8 @@ app.whenReady().then(async () => {
   registerElevenLabsIpc()
   registerRealEsrgan()
   const closeExports = registerNativeFFmpeg(ipcMain)
+  ipcMain.handle('desktop:detectCinemaFaces', (event, frames: unknown) =>
+    event.senderFrame === event.sender.mainFrame ? detectCinemaFaces(frames) : [])
   app.once('before-quit', (event) => {
     const cleanup = closeExports()
     if (!cleanup) return

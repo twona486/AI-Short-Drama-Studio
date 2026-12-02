@@ -1,3 +1,4 @@
+import type { FaceBounds } from '../src/utils/cinemaCrop'
 import type { NativeExportBridge } from '../src/services/ffmpeg/nativeExport'
 import type { EsrganBatch, EsrganReply } from '../src/services/ffmpeg/realEsrganOptions'
 import type { ElevenLabsRequest, ElevenLabsReply } from "../src/services/ai/elevenLabsTts"
@@ -10,6 +11,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 export type DesktopAPI = {
   isDesktop: true
   nativeExport?: NativeExportBridge
+  detectCinemaFaces?: (frames: Uint8Array[]) => Promise<FaceBounds[]>
   setLocale: (locale: 'ko' | 'zh') => Promise<void>
   confirmAction: (message: string, locale: 'ko' | 'zh') => Promise<boolean>
   platform: string
@@ -113,6 +115,9 @@ const api: DesktopAPI = {
   setLocale: (locale) => ipcRenderer.invoke('desktop:setLocale', locale),
   confirmAction: (message, locale) => ipcRenderer.invoke('desktop:confirmAction', message, locale),
   platform: process.platform,
+  detectCinemaFaces: process.platform === 'darwin'
+    ? (frames) => ipcRenderer.invoke('desktop:detectCinemaFaces', frames)
+    : undefined,
   getStorageRecovery: () => ipcRenderer.invoke('desktop:getStorageRecovery'),
   getRoot: () => ipcRenderer.invoke('desktop:getRoot'),
   setRoot: (root) => ipcRenderer.invoke('desktop:setRoot', root),

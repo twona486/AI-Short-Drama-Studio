@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { shotPlaybackDuration } from '@/utils/shot'
 import { t as translate } from '@/i18n'
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore, useAssetsStore, useToastStore } from '@/stores'
 import { concatVideos } from '@/services/ffmpeg'
@@ -16,6 +16,8 @@ import { ASPECT_PRESETS, aspectToSize } from '@/utils/aspect'
 import { finalExportSize } from '@/utils/exportSize'
 import { generateFinalCut } from '@/services/canvas/exportFinal'
 import { pickLocalFiles } from '@/utils/pickLocalFiles'
+import { inspectCinemaCrop } from '@/services/ffmpeg/cinemaCrop'
+import { cinemaCrop, cinemaCropRisk, cropPosition } from '@/utils/cinemaCrop'
 import { supportsEsrgan } from '@/services/ffmpeg/realEsrganOptions'
 
 const router = useRouter()
@@ -46,12 +48,13 @@ const importingAudio = ref(false)
 const selectedTextId = ref<string | null>(null)
 const sourcePreviewUrl = ref('')
 const sourcePreviewTitle = ref('')
-const previewAspect = computed(() => project.current?.settings.aspectRatio ?? '16:9')
+const exportAspect = ref<AspectRatio | ''>('')
+const projectAspect = computed(() => project.current?.settings.aspectRatio ?? '16:9')
+const previewAspect = computed(() => exportAspect.value || projectAspect.value)
 const previewRatio = computed(() => {
   const size = aspectToSize(previewAspect.value)
   return size.width / size.height
 })
-const exportAspect = ref<AspectRatio | ''>('')
 const exportScale = ref(1.5)
 const replaceExport = ref(false)
 const finishExport = ref(false)
@@ -139,6 +142,42 @@ const selectedShot = computed(() => {
   if (!selectedClip.value) return null
   return shots.value.find((s) => s.id === selectedClip.value!.shotId) ?? null
 })
+const previewClip = computed(() => timeline.value.find(clip => clip.id === previewClipId.value))
+const cropSource = computed(() => {
+  const clip = previewClip.value
+  if (previewAspect.value !== '21:9' || !clip || !sourcePreviewUrl.value || !project.current) return null
+  const assetId = timelineClipAssetId(project.current, clip)
+  const meta = assetId ? assets.getMeta(assetId) : undefined
+  const shot = shots.value.find(item => item.id === clip.shotId)
+  if (meta ? meta.kind !== 'video' : !shot?.videoAssetId) return null
+  return {
+    url: sourcePreviewUrl.value, shot,
+    ratio: meta?.kind === 'video' && meta.width > 0 && meta.height > 0 ? meta.width / meta.height : 16 / 9,
+    sourceIn: clip.sourceIn, duration: clip.duration, speed: clip.speed
+  }
+})
+const cropAnalysis = ref<ReturnType<typeof cinemaCrop> | null>(null)
+watch([
+  () => cropSource.value?.url, () => cropSource.value?.shot, () => cropSource.value?.ratio,
+  () => cropSource.value?.sourceIn, () => cropSource.value?.duration, () => cropSource.value?.speed
+], async (_, __, onCleanup) => {
+  const source = cropSource.value
+  cropAnalysis.value = null
+  if (!source) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    cropAnalysis.value = await inspectCinemaCrop(source.url, source, source.shot, source.ratio, controller.signal)
+  } catch {
+    // 재생 클립 또는 트림이 바뀌었습니다.
+  }
+})
+const previewCrop = computed(() => cropAnalysis.value ??
+  (cropSource.value ? cinemaCrop(cropSource.value.ratio, cropSource.value.shot) : null))
+const previewCropY = computed(() => cropPosition(previewClip.value?.cinemaCropY, previewCrop.value?.position))
+const showCropControl = computed(() => selectedClip.value?.id === previewClip.value?.id && previewCrop.value?.adjustable)
+const cropAtRisk = computed(() => previewCrop.value && cinemaCropRisk(previewCrop.value, previewCropY.value))
+
 const isDigitalHuman = computed(() => isDigitalHumanSpeechProject(project.current))
 const bgmName = computed(() => {
   const id = project.current?.bgmAssetId
@@ -927,8 +966,8 @@ function goBack() {
         <span v-else class="save-badge">{{ progressLabel }} {{ previewProgress }}%</span>
         <label>{{ $t('mediaNodes.aspect') }}
           <select v-model="exportAspect" :disabled="merging">
-            <option value="">{{ previewAspect }}</option>
-            <option v-for="preset in ASPECT_PRESETS.filter(item => item.value !== previewAspect)" :key="preset.value" :value="preset.value">{{ preset.label }}</option>
+            <option value="">{{ projectAspect }}</option>
+            <option v-for="preset in ASPECT_PRESETS.filter(item => item.value !== projectAspect)" :key="preset.value" :value="preset.value">{{ preset.label }}</option>
           </select>
         </label>
         <label>{{ $t('common.resolutionLabel') }}
@@ -1059,6 +1098,7 @@ function goBack() {
               <video
                 v-show="sourcePreviewUrl"
                 :class="{ 'fill-frame': previewAspect === '21:9' }"
+                :style="previewCrop ? { objectPosition: `50% ${previewCropY * 100}%` } : undefined"
                 ref="sourcePlayer"
                 :key="previewLoadKey"
                 :src="sourcePreviewUrl"
@@ -1173,6 +1213,20 @@ function goBack() {
                 <dt>{{ $t('edit.speed') }}</dt><dd>{{ selectedClip.speed }}x</dd>
                 <dt>{{ $t('edit.volume') }}</dt><dd>{{ Math.round(selectedClip.volume * 100) }}%</dd>
               </div>
+            </div>
+            <div v-if="showCropControl" class="fgroup">
+              <label class="sliderrow">
+                <span>{{ $t('editTimeline.cinemaCropY') }}</span>
+                <input type="range" min="0" max="100" step="1" :value="Math.round(previewCropY * 100)"
+                  @input="project.updateClip(selectedClip.id, { cinemaCropY: Number(($event.target as HTMLInputElement).value) / 100 })" />
+                <span class="v">{{ Math.round(previewCropY * 100) }}%</span>
+              </label>
+              <div class="ml-actions">
+                <button type="button" :disabled="selectedClip.cinemaCropY === undefined"
+                  @click="project.updateClip(selectedClip.id, { cinemaCropY: undefined })">{{ $t('editTimeline.cinemaAuto') }}</button>
+              </div>
+              <p v-if="!cropAnalysis" class="hint">{{ $t('editTimeline.cinemaInspect') }}</p>
+              <p v-else-if="cropAtRisk" class="hint" role="status">{{ $t('editTimeline.cinemaRisk') }}</p>
             </div>
             <div class="fgroup">
               <span class="kicker">{{ $t('editTimeline.trim') }}</span>

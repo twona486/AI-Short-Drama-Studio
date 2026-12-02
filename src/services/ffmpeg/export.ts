@@ -15,6 +15,7 @@ import { startNativeExport, type ExportFFmpeg } from './nativeExport'
 import { renderCaptionPng, type SubtitleCue } from './subtitle'
 import { finishClip, type RealEsrganExport } from './realEsrgan'
 import { isBelow720p } from './realEsrganOptions'
+import { cropPosition } from '@/utils/cinemaCrop'
 import { probeMedia } from './probe'
 import { confirmAction } from '@/utils/confirmAction'
 import type { CaptionStyle, TimelineClip, TransitionType } from '@/types'
@@ -163,7 +164,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         ? Math.max(0, Math.min(2, clip.volume ?? input.originalVolume ?? 0.55))
         : 0
       const fillFrame = input.fillVideoFrame && media.kind === 'video'
-      const videoFilter = buildVideoFilter(width, height, input.fps, speed, fillFrame)
+      const videoFilter = buildVideoFilter(width, height, input.fps, speed, fillFrame, clip.cinemaCropY)
 
       input.onProgress?.(
         keepAmbient
@@ -191,7 +192,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         finishing.onProgress(Math.round(finishedVideos / videos.length * 100))
         await finishClip(ffmpeg, {
           input: inName, normalizedAudio: outName, output: finished, sourceIn, duration, speed,
-          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1, fillFrame)
+          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1, fillFrame, clip.cinemaCropY)
         }, {
           signal: finishing.signal,
           onProgress: (percent) => finishing.onProgress(Math.round((finishedVideos + percent / 100) / videos.length * 100))
@@ -853,12 +854,13 @@ export function buildVideoFilter(
   height: number,
   fps: number,
   speed: number,
-  fillFrame = false
+  fillFrame = false,
+  cropY?: number
 ): string {
   const speedFilter = speed === 1 ? '' : `setpts=${(1 / speed).toFixed(4)}*PTS,`
   const resize = fillFrame ? 'increase' : 'decrease'
   const frame = fillFrame
-    ? `crop=${width}:${height}`
+    ? `crop=${width}:${height}:(iw-ow)/2:(ih-oh)*${cropPosition(cropY).toFixed(6)}`
     : `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`
   return `${speedFilter}scale=${width}:${height}:force_original_aspect_ratio=${resize}:force_divisible_by=2:flags=lanczos,${frame},setsar=1,fps=${fps},format=yuv420p`
 }

@@ -35,9 +35,11 @@ const { recommendElevenLabsVoice } = await vite.ssrLoadModule('/src/services/ai/
 const { translateShotDialogue } = await vite.ssrLoadModule('/src/services/ai/dialogueTranslation.ts')
 
 
-test('21:9 영상은 비율을 유지한 채 가운데를 자르고 기본 영상은 여백을 유지합니다', async () => {
+test('21:9 영상 크롭은 세로 위치를 따르고 기본 영상은 여백을 유지합니다', async () => {
   const { buildVideoFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/export.ts')
   assert.match(buildVideoFilter(1920, 822, 30, 1, true), /increase.*crop=1920:822/)
+  assert.match(buildVideoFilter(1920, 822, 30, 1, true, 0), /\(ih-oh\)\*0\.000000/)
+  assert.match(buildVideoFilter(1920, 822, 30, 1, true, 1), /\(ih-oh\)\*1\.000000/)
   assert.match(buildVideoFilter(1280, 720, 30, 1), /decrease.*pad=1280:720/)
 })
 
@@ -182,4 +184,26 @@ test('5초 립싱크 원본은 대사와 반응을 살려 자동 타임라인에
   shot.lipSyncVideos.synced = 3.84
   shot.lipSyncSpeechStarts.synced = 0.66
   assert.equal(buildTimelineFromShots(project)[0].duration, 5)
+})
+
+test('여러 프레임이 공유하는 머리 여백을 확보하고 고정 위치로 불가능한 크롭을 경고합니다', async () => {
+  const { cinemaCrop, cinemaCropRisk, cropPosition, CINEMA_SAFE_FRAMING } = await vite.ssrLoadModule('/src/utils/cinemaCrop.ts')
+  const high = cinemaCrop(16 / 9, { shotSize: 'close-up' }, [[0.25, 0.62], [0.25, 0.65]])
+  assert.ok(high.position > 0 && high.position < 0.5)
+  assert.equal(cinemaCropRisk(high, high.position), false)
+  assert.equal(cinemaCropRisk(high, 0.5), true)
+  const tooTall = cinemaCrop(16 / 9, { shotSize: 'close-up' }, [[0.15, 0.91]])
+  assert.equal(tooTall.risk, true)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'close-up' }).position, 0)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'close-up' }).risk, true)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'wide' }).position, 0.5)
+  assert.equal(cinemaCrop(21 / 9, { shotSize: 'close-up' }).adjustable, false)
+  const insert = cinemaCrop(16 / 9, { shotSize: 'close-up', visualPrompt: 'Close-up insert of clasped hands.' })
+  assert.equal(insert.position, 0.5)
+  assert.equal(insert.risk, false)
+  assert.ok(cinemaCrop(16 / 9, { propFocus: '여우 가면' }, [[0.25, 0.62]]).position <
+    cinemaCrop(16 / 9, {}, [[0.25, 0.62]]).position)
+  assert.equal(cropPosition(0, high.position), 0)
+  assert.equal(cropPosition(NaN, high.position), high.position)
+  assert.match(CINEMA_SAFE_FRAMING, /12.5%.*crown.*mask.*headroom/)
 })
