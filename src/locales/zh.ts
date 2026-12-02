@@ -2181,6 +2181,7 @@ export default {
     "cameraSide": "背景视角",
     "cameraSideForward": "正向",
     "cameraSideReverse": "反向",
+    "performanceDirection": "情绪与表情",
     "propState": "道具归属与交接",
     "screenSide": "画面左右",
     "foreground": "前景中的对话对象",

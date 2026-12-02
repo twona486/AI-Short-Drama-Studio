@@ -330,6 +330,7 @@ export interface StoryboardShot {
   cameraSide?: Shot['cameraSide']
   continuity?: string
   propFocus?: string
+  performanceDirection?: string
   propState?: string
   openingRoles?: Shot['openingRoles']
   openingProps?: Shot['openingProps']
@@ -1016,10 +1017,10 @@ You are the cutting editor for this excerpt. Preserve the screenplay's character
 ${coverageRules(profile)}
 Aim for about ${estimate} shots. Add the shots needed for the script.
 ${dialogue}
-Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly. For every openingProps entry record only its opening state, retain off-frame ownership with visible=false, and use [] when there are no relevant props. Cross-check against the action immediately before the shot, especially who wears or holds each item. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
+Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Specify each visible face’s emotion and readable facial expression in performanceDirection. Use the current lines, subtext and preceding action. Name the person and describe the eyes, mouth or tension at the opening and any change through the cut. Record whether a smile is absent, restrained or sad when relevant. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly. For every openingProps entry record only its opening state, retain off-frame ownership with visible=false, and use [] when there are no relevant props. Cross-check against the action immediately before the shot, especially who wears or holds each item. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","performanceDirection":"English directions by character: opening emotion and concrete facial expression; any change through the shot","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
@@ -3078,6 +3079,7 @@ export function normalizeStoryboard(
       eyeline,
       continuity,
       propFocus,
+      performanceDirection: optStr(s?.performanceDirection),
       ...(coverage ? {
         angle: optStr(s?.angle),
         screenSide: optStr(s?.screenSide),
@@ -3304,6 +3306,7 @@ export function storyboardToShots(
     ...(s.cameraSide ? { cameraSide: s.cameraSide } : {}),
     continuity: s.continuity,
     propFocus: s.propFocus,
+    ...(s.performanceDirection ? { performanceDirection: s.performanceDirection } : {}),
     ...(s.propState ? { propState: s.propState } : {}),
     ...(s.openingRoles ? { openingRoles: s.openingRoles } : {}),
     ...(s.openingProps ? { openingProps: s.openingProps } : {}),

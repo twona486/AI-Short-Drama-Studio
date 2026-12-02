@@ -2446,6 +2446,7 @@ export default {
     "cameraSide": "배경을 보는 방향",
     "cameraSideForward": "정방향",
     "cameraSideReverse": "역방향",
+    "performanceDirection": "감정과 표정",
     "propState": "소품 소유와 전달",
     "screenSide": "화면 왼쪽·오른쪽",
     "foreground": "전경의 대화 상대",

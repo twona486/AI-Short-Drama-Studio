@@ -92,7 +92,7 @@ function toggleDirecting(id: string) {
 
 function hasDirectingNotes(s: Shot) {
   return Boolean(
-    s.blocking || s.eyeline || s.screenSide || s.foreground || s.cameraSide || s.propState || s.continuity || s.propFocus || s.purpose || s.shotSize
+    s.blocking || s.eyeline || s.screenSide || s.foreground || s.cameraSide || s.performanceDirection || s.propState || s.continuity || s.propFocus || s.purpose || s.shotSize
   )
 }
 
@@ -553,6 +553,16 @@ function movementLabel(m: Shot['cameraMovement']): string {
                   :readonly="editing !== s.id"
                   :placeholder="$t('storyboard.continuityExample')"
                   @blur="updateField(s.id, 'continuity', ($event.target as HTMLTextAreaElement).value || undefined)"
+                />
+              </label>
+              <label class="shot-field">
+                <span>{{ $t('storyboard.performanceDirection') }}</span>
+                <textarea
+                  class="shot-input"
+                  :readonly="editing !== s.id"
+                  rows="2"
+                  :value="s.performanceDirection ?? ''"
+                  @blur="updateField(s.id, 'performanceDirection', ($event.target as HTMLTextAreaElement).value || undefined)"
                 />
               </label>
               <label class="shot-field">

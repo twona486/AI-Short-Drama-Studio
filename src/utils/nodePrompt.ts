@@ -26,7 +26,7 @@ import {
   resolveOpeningRoles,
   subjectsForShot
 } from '@/utils/consistency'
-import { openingCastDirection, openingDirection } from './sceneMaster'
+import { openingCastDirection, openingDirection, openingExpression } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
@@ -367,7 +367,8 @@ export function shotFrameSendPrompt(
   const roles = which === 'start' ? resolveOpeningRoles(shot, project.subjects ?? []) : undefined
   const direction = which === 'start' ? [
     openingDirection(shot, Boolean((roles?.focus && roles.foreground) || (shot.openingRoles && roles?.left && roles.right))),
-    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids)
+    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids),
+    openingExpression(shot)
   ].filter(Boolean).join('\n') : ''
   return ensureStyleLock(direction && !raw.includes(direction) ? `${raw}\n${direction}` : raw, project)
 }

@@ -6,6 +6,13 @@ export function activeSceneMasterId(scene?: Scene) {
   return scene?.useMasterFrame === true ? scene.masterFrameAssetId : undefined
 }
 
+export function openingExpression(shot: Shot) {
+  const direction = shot.performanceDirection?.trim()
+  return direction
+    ? `Opening facial performance: show the initial expressions in this direction: ${direction}. Use character references only for identity. Match the shot’s expression even if a reference shows a smile or another emotion.`
+    : "Use identity references for facial structure only. Derive expressions from this shot’s action and emotional context. Do not copy a smile or expression from a reference."
+}
+
 export function openingDirection(shot: Shot, useRoles = false): string {
   if (!shot.cameraSide && !shot.screenSide && !shot.foreground && !shot.propState) return ''
   return [
@@ -79,6 +86,7 @@ export function sceneMasterEditPrompt(shot: Shot, references: string[] = [], spe
     speakerPrompt || custom || (!useRoles && shot.visualPrompt?.split(/\n\s*(?:Cast|등장|出场)\s*[:：]/i)[0]),
     openingDirection(shot, useRoles) || (!speakerPrompt && shot.blocking && `Opening positions: ${shot.blocking}.`),
     castDirection,
+    openingExpression(shot),
     !speakerPrompt && !shot.propState && !shot.openingProps && shot.propFocus && !/^(?:none|없음|无)$/i.test(shot.propFocus.trim()) && `Prop focus: ${shot.propFocus}.`,
     references.map((label, index) => `Image ${index + 2}: ${label}.`).join(" "),
     "Use the shot description to determine the opening pose, expression, clothing changes, props and who has them. Remove masks, held items and other temporary details inherited from Image 1 unless they belong in this shot. Avoid duplicating props. Output one frame without panels."

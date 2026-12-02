@@ -123,6 +123,8 @@ export interface Shot {
   /** 현재 샷의 주요 소품과 상태. */
   propFocus?: string
   /** 샷 시작의 소품 소유와 상태, 샷 안의 전달 시점과 종료 상태. */
+  /** Per-character visible emotion and expression for this shot. */
+  performanceDirection?: string
   propState?: string
   openingRoles?: { focusId?: ID; foregroundId?: ID; leftId?: ID; rightId?: ID; reaction?: boolean }
   openingProps?: { name: string; ownerId?: ID; placement: string; visible?: boolean }[]

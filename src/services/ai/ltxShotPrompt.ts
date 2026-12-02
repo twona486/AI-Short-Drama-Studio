@@ -74,7 +74,8 @@ export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot
   const gaze = shot.eyeline && (shot.cameraSide || shot.screenSide || shot.foreground)
     ? `Keep eyes away from the lens and follow these eyelines: ${oneLine(shot.eyeline)}.`
     : ""
-  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique.`, props, gaze].filter(Boolean).join(' ')
+  const performance = ltxFacialPerformance(shot)
+  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique.`, props, gaze, performance].filter(Boolean).join(' ')
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
@@ -103,14 +104,20 @@ export function ltxLipSyncSpeaker(subject?: Subject, name?: string, propNames?: 
   return identity ? `The speaker named ${identity}${appearance ? ` (${appearance})` : ''}` : 'The featured speaker'
 }
 
+function ltxFacialPerformance(shot?: Shot) {
+  const performance = oneLine(shot?.performanceDirection)
+  return performance ? `Facial performance: ${performance}. Preserve the intended emotion while animating the mouth.` : ""
+}
+
 export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean, shot?: Shot) {
+  const performance = ltxFacialPerformance(shot)
   if (shot && (shot.cameraSide || shot.screenSide || shot.foreground)) {
     const gaze = shot.eyeline ? `Follow the shot eyelines: ${oneLine(shot.eyeline)}.` : 'Keep the gaze established by the opening frame.'
-    return `${speaker} speaks naturally with eyes away from the lens. ${gaze} Keep the mouth clearly visible in one continuous take. ${ltxCameraDirection(shot.cameraMovement)}`
+    return `${speaker} speaks naturally with eyes away from the lens. ${gaze} Keep the mouth clearly visible in one continuous take. ${ltxCameraDirection(shot.cameraMovement)}${performance ? ` ${performance}` : ''}`
   }
   // A2V uses the input audio for timing and the first frame for appearance.
   const target = focusedFrame ? `${speaker}, centered in a medium close-up,` : speaker
-  return `${target} looks at the camera and speaks naturally. Keep the mouth clearly visible in a steady, continuous take.`
+  return `${target} looks at the camera and speaks naturally. Keep the mouth clearly visible in a steady, continuous take.${performance ? ` ${performance}` : ''}`
 }
 
 export function ltxLipSyncFramePrompt(speaker: string, scene?: string) {
