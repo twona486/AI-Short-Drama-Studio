@@ -73,13 +73,13 @@ test("와이드 다인 샷과 립싱크는 기존 인원과 소품 위치를 고
     propState: "Haru passes the mask to Nagi."
   }
   for (const prompt of [ltxShotPrompt(shot), ltxLipSyncPrompt("Nagi", false, shot, 5)]) {
-    assert.match(prompt, /nearly still.*one small breath.*Everyone else holds their opening position/)
+    assert.match(prompt, /nearly still.*one small breath.*Background participants keep their opening positions/)
     assert.match(prompt, /Keep existing props in their opening positions and with their opening owners/)
     assert.doesNotMatch(prompt, /push-in|takes the fox mask|passes the mask/)
   }
   assert.match(ltxShotPrompt({
     ...shot, shotSize: undefined, videoPrompt: "Beat 1 (0–8s): Wide eye-level composition. Nagi takes the fox mask."
-  }), /Everyone else holds their opening position/)
+  }), /Background participants keep their opening positions/)
 })
 
 test("시작 프레임은 생략된 장면 참조와 세 인물 참조를 고정 순서로 보냅니다", () => {
@@ -277,4 +277,23 @@ test("초점과 전경이 지정된 3인 샷도 세 사람의 지시와 참조�
   assert.match(master, /Red lanterns light the bridge/)
   assert.match(master, /exactly 3 specified characters/)
   assert.doesNotMatch(master, /yokai procession/)
+})
+
+test("미등장 소품은 시작과 영상에서 배제하고 의상이 있어도 고정 신체 특징을 전달합니다", () => {
+  const fox = {
+    id: 'fox', name: 'Fox Girl', wardrobe: 'red hakama',
+    description: 'A festival mask and a large white fox tail.'
+  }
+  const project = { subjects: [fox], shots: [], pipelineMode: 'original', settings: { aspectRatio: '21:9' } }
+  const shot = {
+    id: 'scene', index: 0, subjectIds: ['fox'], duration: 4, visualPrompt: 'Fox Girl watches.',
+    openingProps: [{ name: 'cucumber skewer', placement: 'not yet introduced', visible: false, notIntroduced: true }]
+  }
+  const start = shotFrameSendPrompt(shot, project, 'start')
+  assert.match(start, /fixed outfit: red hakama/)
+  assert.match(start, /fixed appearance: a large white fox tail/i)
+  assert.doesNotMatch(start, /festival mask/)
+  assert.match(start, /These props have not yet appeared: cucumber skewer/)
+  assert.match(ltxShotPrompt(shot), /keep them out for the whole shot/i)
+  assert.match(ltxLipSyncPrompt('Fox Girl', false, shot), /first appearance in this shot: cucumber skewer/)
 })

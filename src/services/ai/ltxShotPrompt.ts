@@ -1,3 +1,4 @@
+import { notIntroducedProps } from '@/utils/sceneMaster'
 import type { Shot, Subject } from '@/types'
 import { effectiveShotAudioMode, isVideoVoiceMode } from '@/utils/shot'
 import { baseAppearance } from '@/utils/baseAppearance'
@@ -72,7 +73,7 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], l
   if (ensemble) return {
     camera,
     ensemble,
-    action: "The featured character takes one small breath. Everyone else holds their opening position."
+    action: "The featured character takes one small breath. Background participants keep their opening positions and react with small changes in gaze or expression as directed by the shot."
   }
 
   const hesitant = TENSION.test(performance) || /(?:…|\.{3})/u.test(ending) || REFLECTIVE_DIALOGUE.test(ending)
@@ -88,8 +89,16 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[], l
   const settle = peak || hesitant ? "Toward the end, they briefly lower their gaze, then return it to its opening target."
     : wristDetail ? "Toward the end, they lift their eyes slightly."
     : "Toward the end, their shoulders relax slightly."
-  const action = [physical || motion, duration >= 5 && !physical ? settle : ""].filter(Boolean).join(" ")
+  const backgroundReaction = (shot?.subjectIds?.length ?? 0) > 2
+    ? 'Background participants stay at their assigned depth and respond subtly with gaze or posture.'
+    : ''
+  const action = [physical || motion, backgroundReaction, duration >= 5 && !physical ? settle : ""].filter(Boolean).join(" ")
   return { camera, ensemble, action }
+}
+
+function futurePropDirection(shot?: Shot) {
+  const props = notIntroducedProps(shot)
+  return props.length ? `Keep these props absent until an explicit first appearance in this shot: ${props.join(', ')}. If no first appearance is specified in the action, keep them out for the whole shot.` : ''
 }
 
 const FRAME_CONTINUITY = "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame."
@@ -108,7 +117,7 @@ export function ltxShotPrompt(shot: Shot, speakerVoice?: string, duration = shot
     ? `Keep eyes away from the lens and follow these eyelines: ${oneLine(shot.eyeline)}.`
     : ""
   const performance = ltxFacialPerformance(shot)
-  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} ${FRAME_CONTINUITY}`, props, gaze, performance].filter(Boolean).join(' ')
+  const motion = [`${camera} In ${duration} seconds, show only this action: ${action} ${FRAME_CONTINUITY}`, props, futurePropDirection(shot), gaze, performance].filter(Boolean).join(' ')
   const environmentalSound = oneLine(withoutSpeech(shot.audioDescription, spoken))
   const ambience = environmentalSound
     ? `Environmental sound: ${environmentalSound}`
@@ -154,7 +163,7 @@ export function ltxLipSyncPrompt(speaker: string, focusedFrame: boolean, shot?: 
   return [`${target} speaks naturally in sync with the input audio. Keep the mouth clearly visible in one continuous take.`,
     gaze, camera, `In ${duration} seconds, show only this action: ${action}`,
     "Keep the mouth at rest during silence.", FRAME_CONTINUITY,
-    ensemble && "Keep existing props in their opening positions and with their opening owners.", performance].filter(Boolean).join(" ")
+    ensemble && "Keep existing props in their opening positions and with their opening owners.", futurePropDirection(shot), performance].filter(Boolean).join(" ")
 }
 
 export function ltxLipSyncFramePrompt(speaker: string, scene?: string) {

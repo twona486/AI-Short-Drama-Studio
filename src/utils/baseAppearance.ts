@@ -10,7 +10,7 @@ export function baseAppearance(subject: Subject, propNames: string[] = []): Subj
   const clean = (value: string) => {
     if (!hasProp(value)) return value
     return value
-      .split(/[,，;；、\n]+|(?<=[.!?。！？])\s+/u)
+      .split(/[,，;；、\n]+|(?<=[.!?。！？])\s+|\s+(?:and|as well as)\s+(?=(?:a |an |the )?[^,.;]*\b(?:tail|ears|horns|wings|scales)\b)|(?<=꼬리|귀|뿔|날개)와\s+/iu)
       .map(part => part.trim())
       .filter(part => part && !hasProp(part))
       .join(', ')

@@ -129,7 +129,7 @@ export interface Shot {
   performanceDirection?: string
   propState?: string
   openingRoles?: { focusId?: ID; foregroundId?: ID; leftId?: ID; rightId?: ID; reaction?: boolean }
-  openingProps?: { name: string; ownerId?: ID; placement: string; visible?: boolean }[]
+  openingProps?: { name: string; ownerId?: ID; placement: string; visible?: boolean; notIntroduced?: boolean }[]
   /**
    * 동일한 샷의 시작, 동작, 반응, 종료를 담은 흑백 6컷 스토리 개요판.
    * 이미지에서는 구도를, 영상에서는 동작 순서를 참조한다.
