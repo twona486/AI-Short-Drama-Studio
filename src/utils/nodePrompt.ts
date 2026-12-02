@@ -19,21 +19,25 @@ import {
   collectShotRefIds,
   collectShotVideoEntries,
   composeShotImagePrompt,
+  openingFrameCast,
   packVideoRefEntries,
   sceneForShot,
   shotRefRoster,
   resolveOpeningRoles,
   subjectsForShot
 } from '@/utils/consistency'
-import { openingCastDirection, openingDirection } from './sceneMaster'
+import { openingCastDirection, openingCompositionText, openingDirection, openingExpression } from './sceneMaster'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { containsSceneDramaText } from '@/utils/scriptMarkdown'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
 
+import { baseAppearance } from './baseAppearance'
+
 export function defaultSubjectSheetPrompt(subject: Subject, project: Project): string {
   const look = lookFromScript(project.script)
-  return ensureCharacterSheetWhiteBackground(characterSheetPrompt(subject, look.style, false, look))
+  const identity = baseAppearance(subject, project.props?.map(prop => prop.name))
+  return ensureCharacterSheetWhiteBackground(characterSheetPrompt(identity, look.style, false, look))
 }
 
 export function defaultScenePlatePrompt(scene: Scene, project: Project): string {
@@ -186,7 +190,11 @@ export function propSendPrompt(prop: StoryProp, project: Project): string {
 }
 
 export function subjectSendPrompt(subject: Subject, project: Project): string {
-  const raw = subject.sheetPrompt?.trim() || defaultSubjectSheetPrompt(subject, project)
+  const identity = baseAppearance(subject, project.props?.map(prop => prop.name))
+  const saved = subject.sheetPrompt?.trim()
+  const raw = saved && subject.description
+    ? saved.replace(subject.description, identity.description)
+    : saved || defaultSubjectSheetPrompt(subject, project)
   return ensureStyleLock(ensureCharacterSheetWhiteBackground(raw), project)
 }
 
@@ -291,8 +299,9 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   ]
   const castLine = (opening: boolean) => cast.length && `Cast in frame: ${cast.map((person) => {
     const hasIdentityRef = person.designSheetAssetId && refIds.includes(person.designSheetAssetId)
-    return person.description && !(opening && shot.propState && hasIdentityRef)
-      ? `${person.name} (${person.description})` : person.name
+    const description = opening ? baseAppearance(person, project.props?.map(prop => prop.name)).description : person.description
+    return description && !(opening && shot.propState && hasIdentityRef)
+      ? `${person.name} (${description})` : person.name
   }).join(', ')}.`
   const framing = [
     shot.shotSize ? `Shot size: ${shot.shotSize}.` : '',
@@ -302,14 +311,10 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
   const aspect = `Use exactly a ${ar} aspect ratio for the entire image.`
   const still = 'Output a single complete still. Avoid panels, collages, numbering, text, and dialogue subtitles. Preserve any explicitly requested Korean on-screen text verbatim.'
   const roles = resolveOpeningRoles(shot, project.subjects ?? [])
-  const directedClose = Boolean(roles?.focus && roles.foreground)
+  const directedClose = Boolean(roles?.focus && roles.foreground && openingFrameCast(shot, project).length <= 2)
   const ensemble = Boolean(shot.openingRoles && roles?.left && roles.right && !directedClose)
-  const openingText = (text: string) => ensemble
-    ? text.split(/(?<=[.!?。！？])\s+/u).filter(sentence =>
-      !/\b(?:crowd|procession|passersby|extras)\b|군중|행렬|人群|队伍/i.test(sentence)).join(' ')
-    : text
-  const startState = directedClose ? '' : openingText(start)
-  const startVisual = directedClose ? '' : openingText(openingVisual)
+  const startState = directedClose ? "" : openingCompositionText(shot, start)
+  const startVisual = directedClose ? "" : openingCompositionText(shot, openingVisual)
   const startPrompt = [
     startRoster,
     `Opening frame for shot ${shot.index + 1} ("${shot.title || 'This shot'}"). Show the moment before the action begins.`,
@@ -357,8 +362,9 @@ export function shotFrameSendPrompt(
       : shot.endFramePrompt?.trim() || defaultShotFramePrompts(shot, project, context).end
   const roles = which === 'start' ? resolveOpeningRoles(shot, project.subjects ?? []) : undefined
   const direction = which === 'start' ? [
-    openingDirection(shot, Boolean((roles?.focus && roles.foreground) || (shot.openingRoles && roles?.left && roles.right))),
-    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids)
+    openingDirection(shot, Boolean((roles?.focus && roles.foreground && openingFrameCast(shot, project).length <= 2) || (shot.openingRoles && roles?.left && roles.right))),
+    openingCastDirection(shot, project, context?.referenceIds ?? collectShotRefIds(shot, project).ids),
+    openingExpression(shot)
   ].filter(Boolean).join('\n') : ''
   return ensureStyleLock(direction && !raw.includes(direction) ? `${raw}\n${direction}` : raw, project)
 }

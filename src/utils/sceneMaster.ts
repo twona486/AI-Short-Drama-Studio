@@ -1,16 +1,34 @@
 import type { ID, Project, Scene, Shot } from "@/types"
+import { baseAppearance } from './baseAppearance'
 import { openingFrameCast, resolveOpeningRoles } from './consistency'
 
 export function activeSceneMasterId(scene?: Scene) {
   return scene?.useMasterFrame === true ? scene.masterFrameAssetId : undefined
 }
 
+export function openingExpression(shot: Shot) {
+  const direction = shot.performanceDirection?.trim()
+  return direction
+    ? `Opening facial performance: show the initial expressions in this direction: ${direction}. Use character references only for identity. Match the shot’s expression even if a reference shows a smile or another emotion.`
+    : "Use identity references for facial structure only. Derive expressions from this shot’s action and emotional context. Do not copy a smile or expression from a reference."
+}
+
+/** With an explicit cast, a prose mention of a crowd must not override the roster. */
+export function openingCompositionText(shot: Shot, text?: string): string {
+  if (!text || !shot.openingRoles) return text || ""
+  return text.split(/(?<=[.!?。！？])\s+/u)
+    .filter(sentence => !/\b(?:crowds?|processions?|passersby|extras)\b|군중|행렬|人群|队伍/iu.test(sentence))
+    .join(" ")
+}
+
 export function openingDirection(shot: Shot, useRoles = false): string {
   if (!shot.cameraSide && !shot.screenSide && !shot.foreground && !shot.propState) return ''
+  const blocking = openingCompositionText(shot, shot.blocking)
+  const eyeline = openingCompositionText(shot, shot.eyeline)
   return [
-    !useRoles && shot.blocking && `Opening positions: ${shot.blocking}.`,
+    !useRoles && blocking && `Opening positions: ${blocking}.`,
     !shot.openingProps && shot.propState && `Opening props: use only the opening owner and placement from these notes. Apply later handoffs only after the opening frame: ${shot.propState}. Ignore handheld items or temporary accessories in character and scene reference images. Add only props visible at the opening with their named owner. Items outside the frame stay out, with no duplicates or transfers yet.`,
-    !useRoles && shot.eyeline && `Eyelines: ${shot.eyeline}.`,
+    !useRoles && eyeline && `Eyelines: ${eyeline}.`,
     !useRoles && shot.screenSide && `Screen positions: ${shot.screenSide}. Keep the established left and right.`,
     'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',
     shot.cameraSide === 'reverse' && 'Use the reverse scene reference for the actual background and viewing direction. Keep its distinct landmarks behind the subject instead of reusing the establishing view or mirroring it.',
@@ -28,24 +46,28 @@ export function openingDirection(shot: Shot, useRoles = false): string {
 
 export function openingCastDirection(shot: Shot, project: Project, references: ID[] = []) {
   const roles = resolveOpeningRoles(shot, project.subjects ?? [])
-  if (!roles) return ''
   const cast = openingFrameCast(shot, project)
+  if (!cast.length && !roles) return ""
+  const grouped = cast.length > 2
+  const blocking = openingCompositionText(shot, shot.blocking)
   const roleLabel = (id?: ID) => {
     const index = cast.findIndex(person => person.id === id)
     return index < 0 ? '' : `Character ${String.fromCharCode(65 + index)}`
   }
+  const propNames = [...(project.props ?? []), ...(shot.openingProps ?? [])].map(prop => prop.name)
   const people = cast.map(person => {
+    const { wardrobe, description } = baseAppearance(person, propNames)
     const character = roleLabel(person.id)
     const image = person.designSheetAssetId ? references.indexOf(person.designSheetAssetId) : -1
-    const side = person.id === roles.left?.id ? 'screen left' : person.id === roles.right?.id ? 'screen right' : ''
-    const focus = person.id === roles.focus?.id ? 'the featured face in sharp focus'
-      : person.id === roles.foreground?.id ? 'the blurred foreground shoulder and back of head only'
-      : shot.openingRoles && roles.left && roles.right && !side ? 'one individual in the background only' : ''
+    const side = person.id === roles?.left?.id ? 'screen left' : person.id === roles?.right?.id ? 'screen right' : ''
+    const focus = person.id === roles?.focus?.id ? 'the featured face in sharp focus'
+      : person.id === roles?.foreground?.id ? (grouped ? 'the near foreground character' : 'the blurred foreground shoulder and back of head only')
+      : shot.openingRoles && roles?.left && roles.right && !side ? 'one individual in the background only' : ''
     return [
       `${character} is ${person.name}`,
       image >= 0 && `use identity Image ${image + 1} exclusively for ${character}`,
       side, focus,
-      person.wardrobe ? `fixed outfit: ${person.wardrobe}` : person.description && `appearance and base clothing: ${person.description}`
+      wardrobe ? `fixed outfit: ${wardrobe}` : description && `appearance and base clothing: ${description}`
     ].filter(Boolean).join(', ') + '.'
   })
   const props = shot.openingProps?.filter(prop => prop.visible !== false).map(prop => {
@@ -53,11 +75,12 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
     return `${prop.name}: ${owner ? (roleLabel(owner.id) || owner.name) + ', ' : ''}${prop.placement}`
   }).join('. ')
   return [
-    cast.length && `Cast limit: exactly ${cast.length} specified characters. An assigned foreground shoulder counts as that character. No extra people, no crowd, no duplicated character. Never swap faces, bodies, clothes or sides.`,
+    cast.length && `Cast limit: exactly ${cast.length} specified characters. Keep every listed person visibly in frame, including any background participant. An assigned foreground shoulder counts as that character. No extra people, no crowd, no duplicated character. Never swap faces, bodies, clothes or sides.`,
     ...people,
-    shot.openingRoles && roles.left && roles.right && !roles.foreground &&
+    grouped && blocking && `Group positions: ${blocking}. Compose each person at their specified depth without obscuring the additional participants.`,
+    shot.openingRoles && roles?.left && roles.right && !roles.foreground &&
       `${roleLabel(roles.left.id)} and ${roleLabel(roles.right.id)} face each other. Any other named character stays behind that pair. Leave the rest of the background empty.`,
-    roles.focus && roles.foreground && `Focus on ${roleLabel(roles.focus.id)} looking at ${roleLabel(roles.foreground.id)}, the near foreground partner. Only ${roleLabel(roles.focus.id)} has a clearly visible face. Keep the foreground partner's face out of view and both gazes off the lens.`,
+    !grouped && roles?.focus && roles.foreground && `Focus on ${roleLabel(roles.focus.id)} looking at ${roleLabel(roles.foreground.id)}, the near foreground partner. Only ${roleLabel(roles.focus.id)} has a clearly visible face. Keep the foreground partner's face out of view and both gazes off the lens.`,
     shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`
   ].filter(Boolean).join('\n')
 }
@@ -68,14 +91,15 @@ export function sceneMasterEditPrompt(shot: Shot, references: string[] = [], spe
   const custom = stored?.match(/^Opening state:\s*(.+)$/m)?.[1] || stored
   const framing = [shot.shotSize, shot.angle].filter(Boolean).join(", ")
   return [
-    "Edit Image 1 into one opening still for this shot. Preserve the same location, spatial layout, lighting, facial identity and base wardrobe. Reframe for the requested camera angle and crop out people outside the shot.",
+    "Edit Image 1 into one opening still for this shot. Preserve the same location, spatial layout, lighting and background from Image 1. Use the assigned character references for facial identity and base wardrobe. Reframe for the requested camera angle.",
     !speakerPrompt && cast.length && `On-screen cast (${cast.length}): ${cast.join(", ")}. ${shot.foreground
       ? 'Allow the designated foreground partner at the edge of the frame. Remove people unassigned to this shot.'
       : 'Show only this cast. Remove the other characters from Image 1.'}`,
     !speakerPrompt && framing && `Framing: ${framing}.`,
-    speakerPrompt || custom || (!useRoles && shot.visualPrompt?.split(/\n\s*(?:Cast|등장|出场)\s*[:：]/i)[0]),
-    openingDirection(shot, useRoles) || (!speakerPrompt && shot.blocking && `Opening positions: ${shot.blocking}.`),
     castDirection,
+    speakerPrompt || openingCompositionText(shot, custom || (!useRoles ? shot.visualPrompt?.split(/\n\s*(?:Cast|등장|出场)\s*[:：]/i)[0] : undefined)),
+    openingDirection(shot, useRoles) || (!speakerPrompt && openingCompositionText(shot, shot.blocking)),
+    openingExpression(shot),
     !speakerPrompt && !shot.propState && !shot.openingProps && shot.propFocus && !/^(?:none|없음|无)$/i.test(shot.propFocus.trim()) && `Prop focus: ${shot.propFocus}.`,
     references.map((label, index) => `Image ${index + 2}: ${label}.`).join(" "),
     "Use the shot description to determine the opening pose, expression, clothing changes, props and who has them. Remove masks, held items and other temporary details inherited from Image 1 unless they belong in this shot. Avoid duplicating props. Output one frame without panels."

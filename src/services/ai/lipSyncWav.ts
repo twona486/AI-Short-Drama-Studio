@@ -33,7 +33,7 @@ export function lipSyncDuration(pcm: Uint8Array) {
   return pcm.byteLength / (SAMPLE_RATE * BYTES_PER_SAMPLE)
 }
 
-export function joinLipSyncWavs(wavs: ArrayBuffer[]) {
+export function joinLipSyncWavs(wavs: ArrayBuffer[], pacing?: { shotDuration: number; maxUploadDuration: number }) {
   if (!wavs.length) throw new LipSyncWavError('noDialogue')
   const samples = wavs.map(lipSyncPcm)
   const gap = SAMPLE_RATE * BYTES_PER_SAMPLE * 0.15
@@ -41,7 +41,13 @@ export function joinLipSyncWavs(wavs: ArrayBuffer[]) {
   const bytesPerFrame = SAMPLE_RATE / LTX_FPS * BYTES_PER_SAMPLE
   const minBytes = LTX_DESKTOP_MIN_AUDIO_SECONDS * SAMPLE_RATE * BYTES_PER_SAMPLE
   // LTX Desktop A2V는 8k+1 프레임으로 내린다. 다음 경계에 한 프레임 여유를 둔다.
-  const frames = Math.max(minBytes, speechBytes) / bytesPerFrame
+  const speechDuration = speechBytes / (SAMPLE_RATE * BYTES_PER_SAMPLE)
+  const maxBoundary = pacing
+    ? Math.floor((Math.floor(pacing.maxUploadDuration * LTX_FPS) - 2) / LTX_FRAME_STEP) * LTX_FRAME_STEP + 1
+    : 0
+  const plannedDuration = pacing ? Math.max(3.5, Math.min(4, pacing.shotDuration), speechDuration + 0.5) : 0
+  const pacedFrames = Math.min(plannedDuration * LTX_FPS, maxBoundary)
+  const frames = Math.max(minBytes / bytesPerFrame, speechBytes / bytesPerFrame, pacedFrames)
   const boundary = Math.ceil((frames - 1) / LTX_FRAME_STEP) * LTX_FRAME_STEP + 1
   const totalBytes = (boundary + 1) * bytesPerFrame
   const wav = new Uint8Array(HEADER_BYTES + totalBytes)
@@ -56,7 +62,8 @@ export function joinLipSyncWavs(wavs: ArrayBuffer[]) {
   }
   return {
     wav: wav.buffer,
-    duration: speechBytes / (SAMPLE_RATE * BYTES_PER_SAMPLE),
+    duration: speechDuration,
+    playbackDuration: Math.min(Math.max(plannedDuration, speechDuration), boundary / LTX_FPS),
     uploadDuration: totalBytes / (SAMPLE_RATE * BYTES_PER_SAMPLE)
   }
 }

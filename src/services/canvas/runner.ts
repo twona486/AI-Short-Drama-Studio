@@ -1,7 +1,8 @@
-import { isPanelFrameImage } from '@/utils/frameImage'
+import { isPanelFrameImage } from "@/utils/frameImage"
+import { useToastStore } from "@/stores/toast"
 import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
 import type { GenerationEstimate } from '@/services/ai/generationPricing'
-import { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } from "@/utils/sceneMaster"
+import { activeSceneMasterId, openingCastDirection, openingExpression, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
@@ -65,7 +66,7 @@ import { pickDocImageResolution } from '@/services/ai/modelOptions'
 import { elevenLabsModel } from '@/services/ai/elevenLabsTts'
 import { elevenLabsShotSpeech } from '@/services/ai/shotSpeech'
 import { importedDirectorPrefix } from '@/services/settings/directorSkill'
-import { resolveOpeningRoles, openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
+import { resolveOpeningRoles, missingOpeningIdentityRefs, openingFrameCast, collectOpeningFrameRefs, collectShotRefIds, collectShotBoardRefIds, collectShotKeyframeRefIds, collectShotVideoEntries, packVideoRefEntries, boundSubjectIds, sceneAssetForShot, sceneForShot, subjectsForShot, sceneHasKeyProps } from '@/utils/consistency'
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
@@ -842,6 +843,23 @@ async function collectFrameRefBlobs(
       bundle.labels.unshift(SCENE_MASTER_REF_LABEL)
     }
   }
+  if (anchored && !speakerFrame && bundle.characterCount && bundle.ids.length > limit) {
+    // When the connection limits references, reserve slots for character identity before scenery.
+    const castIds = new Set(openingFrameCast(shot, project).map(person => person.designSheetAssetId))
+    const indices = bundle.ids.map((_, index) => index)
+    const castIndices = indices.filter(index => castIds.has(bundle.ids[index]))
+    const masterIndex = bundle.labels.indexOf(SCENE_MASTER_REF_LABEL)
+    const masterFits = masterIndex >= 0 && castIndices.length < limit
+    const preferred = [
+      ...(masterFits ? [masterIndex] : []),
+      ...castIndices,
+      ...indices.filter(index => !castIds.has(bundle.ids[index]) && !(masterFits && index === masterIndex))
+    ]
+    const ids = preferred.map(index => bundle.ids[index])
+    const labels = preferred.map(index => bundle.labels[index])
+    bundle.ids = ids
+    bundle.labels = labels
+  }
   if (videoNode && !speakerFrame) {
     const omitted = new Set([shot.imageAssetId, shot.boardAssetId, ...(shot.omittedRefAssetIds ?? [])])
     if (shot.cameraSide === 'reverse' && openingScene) {
@@ -892,10 +910,21 @@ async function renderShotFrame(
   if (roles?.conflict) {
     onProgress?.(translate('canvasRunner.openingRoleConflict', { number: shot.index + 1 }))
   }
+  const cast = which === "start" && frameContext && !frameContext.prompt
+    ? openingFrameCast(shot, project.current) : []
+  const missing = which === 'start' && frameContext && !frameContext.prompt
+    ? missingOpeningIdentityRefs(shot, project.current, frameContext.referenceIds) : []
+  if (missing.length) {
+    const warning = translate("canvasRunner.openingCastMissing", { number: shot.index + 1, names: missing.join(", ") })
+    useToastStore().warn(warning)
+    onProgress?.(warning)
+  }
   const castDirection = editsMaster ? openingCastDirection(shot, project.current, frameContext?.referenceIds) : ''
   const prompt = editsMaster
-    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground))
-    : frameContext?.prompt ?? shotFrameSendPrompt(shot, project.current, which, frameContext)
+    ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground && cast.length <= 2))
+    : frameContext?.prompt
+      ? `${frameContext.prompt} ${openingExpression(shot)}`
+      : shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
   const size = imageGenSize('shot', aspectRatio)
@@ -1694,6 +1723,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     let lipSyncPrompt: string | undefined
     let first: Blob | undefined
     let lipSyncDuration = resuming && shot.lipSyncTask?.id === resumeTaskId ? shot.lipSyncTask?.duration : undefined
+    let playbackDuration = lipSyncDuration ? shot.lipSyncTask?.playbackDuration : undefined
     if (!resuming && wantsLipSync) {
       const lines = openAiLipSyncLines(shot, p)
       if (!lines.length) throw new Error(translate('lipSync.noDialogue'))
@@ -1706,9 +1736,9 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       const { speaker, speakerName, ...speech } = lines[0]
       const cast = subjectsForShot(shot, p)
       const subject = speaker ?? (!speakerName && cast.length === 1 ? cast[0] : undefined)
-      const target = ltxLipSyncSpeaker(subject, speakerName)
+      const target = ltxLipSyncSpeaker(subject, speakerName, p.props?.map(prop => prop.name))
       first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
-      const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground)
+      const directed = Boolean(shot.cameraSide || shot.screenSide || shot.foreground || (shot.subjectIds?.length ?? 0) > 1)
       lipSyncPrompt = ltxLipSyncPrompt(target, !first, shot)
       onProgress?.(translate('lipSync.synthesizing', { current: 1, total: 1 }))
       const delivery = tts.elevenLabs
@@ -1719,18 +1749,19 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, { elevenLabsSentText: result.elevenLabsRequest.text })
       }
       const wav = await result.blob.arrayBuffer()
+      const max = project.shotLipSyncLimit(shot) || ltxDesktopAudioMax(ltxDesktopAudioResolution(videoResolution))
       let joined: ReturnType<typeof joinLipSyncWavs>
       try {
-        joined = joinLipSyncWavs([wav])
+        joined = joinLipSyncWavs([wav], { shotDuration: shot.duration, maxUploadDuration: max })
       } catch (error) {
         if (error instanceof LipSyncWavError) throw new Error(translate(`providerRequestErrors.${error.kind}`))
         throw error
       }
-      const max = project.shotLipSyncLimit(shot) || ltxDesktopAudioMax(ltxDesktopAudioResolution(videoResolution))
       if (joined.duration > max) throw new Error(translate('lipSync.tooLong', { actual: joined.duration.toFixed(2), max }))
       if (joined.uploadDuration > max) throw new Error(translate('lipSync.paddingTooLong', { max }))
       lipSyncWav = joined.wav
       lipSyncDuration = joined.duration
+      playbackDuration = joined.playbackDuration
       ensureNotCancelled(signal)
       if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
       first ??= await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal, directed ? undefined : {
@@ -1764,7 +1795,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, {
           videoTaskId, videoProfileId: profile?.id,
           candidateVideoTask: generation ? { id: videoTaskId, generation } : undefined,
-          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration } : undefined
+          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration } : undefined
         })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId, videoProfileId: profile?.id })
         await project.save()
@@ -1787,7 +1818,10 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       shotId: shot.id
     })
     if (project.current?.id === p.id) {
-      project.assignShotVideo(shot.id, asset.id, lipSyncDuration)
+      const measuredDuration = asset.kind === "video" && Number.isFinite(asset.duration) && asset.duration > 0
+        ? asset.duration : undefined
+      const playback = playbackDuration && measuredDuration ? Math.min(playbackDuration, measuredDuration) : playbackDuration
+      project.assignShotVideo(shot.id, asset.id, lipSyncDuration, playback)
       project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
       if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
       await project.save()
@@ -2724,6 +2758,8 @@ function mergeShotAssets(next: Shot[], prev: Shot[]): Shot[] {
       audioAssetId: old.audioAssetId,
       imageHistoryIds: old.imageHistoryIds,
       videoHistoryIds: old.videoHistoryIds,
+      lipSyncVideos: old.lipSyncVideos,
+      lipSyncVideoPlayback: old.lipSyncVideoPlayback,
       candidateReviews: old.candidateReviews,
       audioHistoryIds: old.audioHistoryIds,
       referenceAssetIds: old.referenceAssetIds,
@@ -2777,7 +2813,7 @@ export async function runExtractStoryboard(
   const keepApproved = Boolean(stage && isPlayApproved(project.current))
   // 같은 대본에서 다시 실행할 때 완료한 작업 그룹의 결과를 재사용한다.
   const durationPolicy = activeStoryboardDuration()
-  const playKey = `shot-plan-${durationPolicy.cutProfile.strategy === 'coverage' ? 'v9' : 'v6'}:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
+  const playKey = `shot-plan-${durationPolicy.cutProfile.strategy === 'coverage' ? 'v10' : 'v6'}:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
   const savedBatches = project.current.script.shotBatches
   const resumeBatches: Array<Record<string, unknown>[] | undefined> | undefined =
     savedBatches?.playKey === playKey

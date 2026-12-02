@@ -268,10 +268,13 @@ export function openingFrameCast(shot: Shot, project: Project): Subject[] {
   if (shot.manualSubjectRefs) return subjectsForShot(shot, project)
   const subjects = project.subjects ?? []
   const roles = resolveOpeningRoles(shot, subjects)
-  if (roles?.focus && roles.foreground) return [roles.focus, roles.foreground]
   const assigned = new Set((shot.subjectIds ?? []).map(token => matchSubject(token, subjects)?.id))
   for (const person of [roles?.focus, roles?.foreground]) {
     if (person) assigned.add(person.id)
+  }
+  if (roles?.focus && roles.foreground) {
+    const pair = [roles.focus, roles.foreground]
+    return [...pair, ...subjects.filter(subject => assigned.has(subject.id) && !pair.some(person => person.id === subject.id))]
   }
   const foreground = new Set(inferSubjectsFromText(shot.foreground || "", subjects).map(subject => subject.id))
   if (assigned.size && subjects.some(subject => assigned.has(subject.id))) {
@@ -282,6 +285,16 @@ export function openingFrameCast(shot: Shot, project: Project): Subject[] {
   const speaker = speakerMatch && matchSubject(speakerMatch[1], subjects)
   if (speaker) inferred.add(speaker.id)
   return subjects.filter(subject => inferred.has(subject.id))
+}
+
+export function missingOpeningIdentityRefs(shot: Shot, project: Project, references: ID[]): string[] {
+  const missing = openingFrameCast(shot, project)
+    .filter(person => !person.designSheetAssetId || !references.includes(person.designSheetAssetId))
+    .map(person => person.name)
+  for (const token of shot.subjectIds ?? []) {
+    if (!matchSubject(token, project.subjects ?? [])) missing.push(token)
+  }
+  return [...new Set(missing)]
 }
 
 export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBundle {

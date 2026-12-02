@@ -65,7 +65,8 @@ export function shotLipSyncDuration(shot?: Shot, assetId = shot?.videoAssetId): 
 
 export function shotPlaybackDuration(shot: Shot): number {
   const speech = shotLipSyncDuration(shot)
-  return speech === undefined ? shot.duration : Math.max(2, speech)
+  const playback = shot.videoAssetId ? shot.lipSyncVideoPlayback?.[shot.videoAssetId] : undefined
+  return playback ?? (speech === undefined ? shot.duration : Math.max(2, speech))
 }
 
 export function isLipSyncShot(shot: Shot): boolean {

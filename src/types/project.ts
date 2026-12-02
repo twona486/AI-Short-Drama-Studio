@@ -88,8 +88,9 @@ export interface Shot {
   audioMode?: ShotAudioMode
   /** 생성 작업과 영상 에셋에 각각 연결된 립싱크 WAV 길이(초). */
   lipSyncFrame?: { assetId: ID; prompt: string; aspect: AspectRatio }
-  lipSyncTask?: { id: string; duration: number }
+  lipSyncTask?: { id: string; duration: number; playbackDuration?: number }
   lipSyncVideos?: Record<ID, number>
+  lipSyncVideoPlayback?: Record<ID, number>
   /** H3 화자의 음색과 말하는 방식. 예를 들어 자연스럽고 차분한 젊은 여성 목소리. */
   speakerHint?: string
   /**
@@ -123,6 +124,8 @@ export interface Shot {
   /** 현재 샷의 주요 소품과 상태. */
   propFocus?: string
   /** 샷 시작의 소품 소유와 상태, 샷 안의 전달 시점과 종료 상태. */
+  /** Per-character visible emotion and expression for this shot. */
+  performanceDirection?: string
   propState?: string
   openingRoles?: { focusId?: ID; foregroundId?: ID; leftId?: ID; rightId?: ID; reaction?: boolean }
   openingProps?: { name: string; ownerId?: ID; placement: string; visible?: boolean }[]

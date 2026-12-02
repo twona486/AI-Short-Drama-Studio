@@ -1,3 +1,4 @@
+import { baseAppearance } from '@/utils/baseAppearance'
 import { DIALOGUE_LANGUAGES, dialogueLanguage, dialogueLanguagePrompt, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import type { VideoCutProfile } from './capabilities/video'
 import { SPLIT_RULES, coverageRules } from './storyboardSplitRules'
@@ -329,6 +330,7 @@ export interface StoryboardShot {
   cameraSide?: Shot['cameraSide']
   continuity?: string
   propFocus?: string
+  performanceDirection?: string
   propState?: string
   openingRoles?: Shot['openingRoles']
   openingProps?: Shot['openingProps']
@@ -1015,10 +1017,10 @@ You are the cutting editor for this excerpt. Preserve the screenplay's character
 ${coverageRules(profile)}
 Aim for about ${estimate} shots. Add the shots needed for the script.
 ${dialogue}
-Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly. For every openingProps entry record only its opening state, retain off-frame ownership with visible=false, and use [] when there are no relevant props. Cross-check against the action immediately before the shot, especially who wears or holds each item. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
+Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Specify each visible face’s emotion and readable facial expression in performanceDirection. Use the current lines, subtext and preceding action. Name the person and describe the eyes, mouth or tension at the opening and any change through the cut. Record whether a smile is absent, restrained or sad when relevant. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly. For every openingProps entry record only its opening state, retain off-frame ownership with visible=false, and use [] when there are no relevant props. Cross-check against the action immediately before the shot, especially who wears or holds each item. Describe mouth movement and delivery without quoting spoken words in videoPrompt. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","performanceDirection":"English directions by character: opening emotion and concrete facial expression; any change through the shot","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
@@ -1678,7 +1680,7 @@ Report visible facts only. Do not infer brands, specifications, prices, efficacy
     }
 
     // 캐릭터 프로필은 한국어, 생성 모델용 음색 지시는 영어로 요청한다.
-    const subjectSystem = `You extract character records. Use every independent subsection under "## 캐릭터" (or the equivalent heading in an imported script) and any people, animals, products, or key subjects that appear, are seen through a keepsake or portrait, or exert visible pressure. Do not extract locations, shots, asset images, or prop lists. Include deceased parents and absent opponents when their ### records exist. Preserve names from the script. If someone has both a name and a role, put the most-used short name in name and the full identity and aliases in role for matching. Describe age, face shape, hair, build, wardrobe, shoes, accessories, and stable visual features. Do not only label someone the protagonist. Keep description focused on identity and appearance, with no place or weather. Character sheets will use four views on seamless white. Put all temporary states exclusively in stateVariants, including tears, expressions, injuries, wetness, stains, pose, and putting on, removing or holding a prop or accessory; use "none" when nothing changes. Write user-facing character descriptions and roles in Korean (한국어).
+    const subjectSystem = `You extract character records. Use every independent subsection under "## 캐릭터" (or the equivalent heading in an imported script) and any people, animals, products, or key subjects that appear, are seen through a keepsake or portrait, or exert visible pressure. Do not extract locations, shots, asset images, or prop lists. Include deceased parents and absent opponents when their ### records exist. Preserve names from the script. If someone has both a name and a role, put the most-used short name in name and the full identity and aliases in role for matching. Describe age, face shape, hair, build, base clothing, shoes, and stable visual features. Any story object that can be carried, worn, removed or transferred (including masks and bracelets) belongs exclusively in shot prop state, even when introduced as part of the costume. Do not only label someone the protagonist. Keep description focused on identity and appearance, with no place or weather. Character sheets will use four views on seamless white. Put all temporary states exclusively in stateVariants, including tears, expressions, injuries, wetness, stains, pose, and putting on, removing or holding a prop or accessory; use "none" when nothing changes. Write user-facing character descriptions and roles in Korean (한국어).
 ${productNote}
 Write one voicePrompt in English for every person, covering age and gender, timbre (raspy, bright, slow, nasal, or similar), speed and intensity, emotional tone, and an appropriate accent or speaking habit. Use one consistent voice in the entire film. For animal and other, use an empty string.
 Output JSON only: {"subjects":[{"name":"Short name","kind":"person|animal|other","description":"Stable physical identity and default wardrobe only, excluding location and temporary states","role":"Identity, dramatic function, and aliases"${input.cutProfile?.strategy === 'coverage' ? ',"wardrobe":"English base clothing only, no props or temporary accessories"' : ''},"stateVariants":"Changes in this episode, or none","voicePrompt":"English vocal qualities and delivery, empty for non-person subjects","fromReference":false}]}. Before returning, verify a record for every ###, separate people who speak, act, or are seen, and a voicePrompt for every person.`
@@ -1745,6 +1747,7 @@ Return a top-level object with a nonempty scenes array. Do not nest inside data 
         { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
       const props = await pullRecurringProps(play, normalized.subjects ?? [])
+      normalized.subjects = normalized.subjects?.map(subject => baseAppearance(subject, props.map(prop => prop.name)))
       await input.onExtractStage?.('subjects', { subjects: normalized.subjects, props, scenes: [], shots: [] })
       onProgress?.(
         props.length
@@ -3076,6 +3079,7 @@ export function normalizeStoryboard(
       eyeline,
       continuity,
       propFocus,
+      performanceDirection: optStr(s?.performanceDirection),
       ...(coverage ? {
         angle: optStr(s?.angle),
         screenSide: optStr(s?.screenSide),
@@ -3302,6 +3306,7 @@ export function storyboardToShots(
     ...(s.cameraSide ? { cameraSide: s.cameraSide } : {}),
     continuity: s.continuity,
     propFocus: s.propFocus,
+    ...(s.performanceDirection ? { performanceDirection: s.performanceDirection } : {}),
     ...(s.propState ? { propState: s.propState } : {}),
     ...(s.openingRoles ? { openingRoles: s.openingRoles } : {}),
     ...(s.openingProps ? { openingProps: s.openingProps } : {}),
