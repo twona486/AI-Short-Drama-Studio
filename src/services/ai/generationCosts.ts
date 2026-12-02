@@ -5,8 +5,8 @@ import { useSettingsStore } from '@/stores/settings'
 import type { AspectRatio } from '@/types'
 import { isApimartEndpoint } from './apimart'
 import { resolveImageAdapter } from './adapters'
-import { estimateApimartImage, estimateElevenLabs, estimateLtx, estimateOpenAiImage, formatGenerationUsd, summarizeGenerationCosts, type GenerationEstimate } from './generationPricing'
-import { isLtxDesktop } from './ltxDesktopOptions'
+import { estimateApimartImage, estimateElevenLabs, estimateLtx, estimateOpenAiImage, formatGenerationUsd, LTX_DESKTOP_COST_SERVICE, summarizeGenerationCosts, type GenerationEstimate } from './generationPricing'
+import { isLtxDesktop, isLtxTask, ltxDesktopModel } from './ltxDesktopOptions'
 import { LTX_DEFAULT_MODEL, LTX_MODELS, ltxDuration } from './ltxOptions'
 import { isOfficialOpenAi } from './openAiChat'
 import { isOpenAiImageModel, openAiImageSize } from './openAiImage'
@@ -34,7 +34,9 @@ export function estimateVideo(input: {
 }) {
   try {
     const cfg = getVideoConfig(input.videoProfileId)
-    if (cfg.provider === 'ltx' && (input.resumeTaskId?.startsWith('ltx:') || !['h3-v5', 'wan-prime'].includes(input.videoModel ?? ''))) {
+    const resumeLtx = isLtxTask(input.resumeTaskId)
+    const useLtx = resumeLtx || !['h3-v5', 'wan-prime'].includes(input.videoModel ?? '')
+    if (cfg.provider === 'ltx' && useLtx && (!resumeLtx || input.resumeTaskId?.startsWith('ltx:'))) {
       const model = LTX_MODELS.includes(cfg.workflowId) ? cfg.workflowId : LTX_DEFAULT_MODEL
       const resolution = input.videoResolution === '1080p' ? '1080p' : '720p'
       const estimate = estimateLtx(model, resolution, ltxDuration(input.duration, model, input.videoResolution))
@@ -43,8 +45,11 @@ export function estimateVideo(input: {
         ? useProjectStore().current?.pendingGenerationCosts?.[input.resumeTaskId] ?? { ...estimate, usd: null }
         : estimate
     }
+    if (isLtxDesktop(cfg) && useLtx && (!resumeLtx || input.resumeTaskId?.startsWith('ltx-desktop:'))) {
+      return { service: LTX_DESKTOP_COST_SERVICE, model: ltxDesktopModel(cfg.workflowId), usd: 0 }
+    }
     return {
-      service: isLtxDesktop(cfg) ? 'LTX Desktop' : cfg.provider || 'Video API',
+      service: cfg.provider || 'Video API',
       model: input.videoModel === 'wan-prime' || input.videoModel === 'h3-v5' ? input.videoModel : cfg.workflowId,
       usd: null
     }
@@ -78,17 +83,23 @@ export function captureGenerationCost(estimate: GenerationEstimate, shotId?: str
 }
 
 export function generationEstimateLabel(costs: readonly GenerationEstimate[]) {
-  const { usd, unknown, count } = summarizeGenerationCosts(costs)
+  const { usd, unknown, local, count } = summarizeGenerationCosts(costs)
   if (!count) return ''
-  if (unknown === count) return t('generationCost.unavailable')
-  const estimate = t('generationCost.estimate', { amount: formatGenerationUsd(usd) })
-  return unknown ? t('generationCost.partial', { estimate, count: unknown }) : estimate
+  const labels: string[] = []
+  if (local) labels.push(t('generationCost.local'))
+  if (count > local) {
+    const estimate = t('generationCost.estimate', { amount: formatGenerationUsd(usd) })
+    labels.push(unknown === count - local
+      ? t('generationCost.unavailable')
+      : unknown ? t('generationCost.partial', { estimate, count: unknown }) : estimate)
+  }
+  return labels.join(' · ')
 }
 
 export function confirmGenerationBatch(message: string, costs: readonly GenerationEstimate[]) {
-  const { usd, count, unknown } = summarizeGenerationCosts(costs)
+  const { usd, count, unknown, local } = summarizeGenerationCosts(costs)
   const threshold = useSettingsStore().config.batchCostThresholdUsd
-  const overThreshold = count > unknown && usd + Number.EPSILON >= threshold
+  const overThreshold = count > unknown + local && usd + Number.EPSILON >= threshold
   if (!unknown && !overThreshold) return Promise.resolve(true)
   const estimate = generationEstimateLabel(costs)
   const costMessage = overThreshold

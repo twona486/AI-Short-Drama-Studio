@@ -1540,7 +1540,8 @@ export function estimateShotVideoCosts(shot: Shot): GenerationEstimate[] {
   if (!usesLtxShotVideo(shot) || isLtxTask(shot.videoTaskId)) return estimates
   const lipSync = shot.audioMode === 'ltx-lip-sync'
   if (lipSync) estimates.push(estimateSpeech({ text: shot.voiceover ?? '' }))
-  if (lipSync ? !shot.lipSyncFrame?.assetId : !shot.firstFrameAssetId) {
+  // Lip-sync also tries the user-selected start frame before preparing a speaker frame.
+  if (!shot.firstFrameAssetId && !(lipSync && shot.lipSyncFrame?.assetId)) {
     estimates.push(estimateShotImage(p, shot, 'shotVideo'), ...estimateMissingReferences(p, shot, []))
   }
   return estimates

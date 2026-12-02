@@ -1,5 +1,6 @@
 export default {
   "generationCost": {
+    "local": "로컬 생성(API 비용 없음)",
     "estimate": "예상 약 {amount}",
     "unavailable": "예상 불가",
     "partial": "{estimate} · 예상 불가 {count}건",
