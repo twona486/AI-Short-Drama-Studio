@@ -27,6 +27,7 @@ export interface ExportInput {
   height: number
   fps: number
   captionStyle: CaptionStyle
+  fillVideoFrame?: boolean
   burnCaptions?: boolean
   captionCues?: Array<SubtitleCue & { style?: Partial<CaptionStyle> }>
   captionBg?: boolean
@@ -161,7 +162,8 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       const ambientVol = keepAmbient
         ? Math.max(0, Math.min(2, clip.volume ?? input.originalVolume ?? 0.55))
         : 0
-      const videoFilter = buildVideoFilter(width, height, input.fps, speed)
+      const fillFrame = input.fillVideoFrame && media.kind === 'video'
+      const videoFilter = buildVideoFilter(width, height, input.fps, speed, fillFrame)
 
       input.onProgress?.(
         keepAmbient
@@ -189,7 +191,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         finishing.onProgress(Math.round(finishedVideos / videos.length * 100))
         await finishClip(ffmpeg, {
           input: inName, normalizedAudio: outName, output: finished, sourceIn, duration, speed,
-          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1)
+          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1, fillFrame)
         }, {
           signal: finishing.signal,
           onProgress: (percent) => finishing.onProgress(Math.round((finishedVideos + percent / 100) / videos.length * 100))
@@ -846,14 +848,19 @@ async function encodeKeepAudio(
   )
 }
 
-function buildVideoFilter(
+export function buildVideoFilter(
   width: number,
   height: number,
   fps: number,
-  speed: number
+  speed: number,
+  fillFrame = false
 ): string {
   const speedFilter = speed === 1 ? '' : `setpts=${(1 / speed).toFixed(4)}*PTS,`
-  return `${speedFilter}scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${fps},format=yuv420p`
+  const resize = fillFrame ? 'increase' : 'decrease'
+  const frame = fillFrame
+    ? `crop=${width}:${height}`
+    : `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`
+  return `${speedFilter}scale=${width}:${height}:force_original_aspect_ratio=${resize}:force_divisible_by=2:flags=lanczos,${frame},setsar=1,fps=${fps},format=yuv420p`
 }
 
 async function safeExec(

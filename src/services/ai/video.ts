@@ -46,6 +46,7 @@ import { normalizeZealmanBaseUrl, zealmanWorkflowById } from './zealman'
 
 export interface VideoGenInput {
   shotId?: string
+  castNames?: string[]
   /** 첫 참조는 캐릭터 설정 이미지, 장면 이미지, 스토리 개요판 중 하나다. */
   imageBlob?: Blob
   lipSyncWav?: ArrayBuffer
@@ -1102,7 +1103,7 @@ function buildPrompt(input: VideoGenInput): string {
 function prepareVideoPrompt(input: VideoGenInput, prompt: string, limit?: number) {
   // A resumed task has already been submitted with its original prompt.
   if (input.resumeTaskId?.trim()) return Promise.resolve(limit ? prompt.slice(0, limit) : prompt)
-  return prepareMediaPrompt('video', prompt, input.signal, limit)
+  return prepareMediaPrompt('video', prompt, input.signal, limit, false, input.castNames)
 }
 
 async function realApimartVideo(
@@ -1377,7 +1378,7 @@ async function realLtxVideo(
   if (!jobId) {
     if (input.audioSync) return error('audioSync')
     if (!input.imageBlob) return error('missingFrame')
-    prompt = await prepareMediaPrompt('video', prompt, input.signal)
+    prompt = await prepareMediaPrompt('video', prompt, input.signal, undefined, false, input.castNames)
     generation = videoGeneration(input, prompt, model, cfg.name || 'LTX')
     if (!prompt || [...prompt].length > 5000) return error('prompt')
     if (input.aspectRatio && input.aspectRatio !== '16:9' && input.aspectRatio !== '9:16') return error('aspect')
@@ -1455,7 +1456,7 @@ async function realLtxDesktopVideo(
       if (input.aspectRatio && input.aspectRatio !== '16:9' && input.aspectRatio !== '9:16') {
         throw new Error(translate('ltx.aspect'))
       }
-      prompt = await prepareMediaPrompt('video', prompt, input.signal, input.lipSyncWav ? 5000 : undefined, Boolean(input.lipSyncWav))
+      prompt = await prepareMediaPrompt('video', prompt, input.signal, input.lipSyncWav ? 5000 : undefined, Boolean(input.lipSyncWav), input.castNames)
       generation = videoGeneration(input, prompt, model, cfg.name || 'LTX Desktop')
       const first = await ltxImageUri(input.imageBlob)
       const last = input.lastFrameBlob ? await ltxImageUri(input.lastFrameBlob) : undefined

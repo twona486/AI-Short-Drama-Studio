@@ -91,7 +91,7 @@ export async function generateDrawThings(
   const problem = drawThingsInputError(model, references.length, grpc)
   if (problem) throw new Error(t(problem))
   const api = drawThingsApi()
-  const prompt = await prepareMediaPrompt('image', input.prompt, signal)
+  const prompt = await prepareMediaPrompt('image', input.prompt, signal, undefined, false, input.castNames)
   const [width, height] = drawThingsSize(input.aspectRatio, input.width, input.height)
   let reference: string | undefined
   let referencePixels: ArrayBuffer[] | undefined

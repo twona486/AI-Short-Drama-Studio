@@ -38,6 +38,7 @@ import { generateDrawThings } from './drawThings'
 
 export interface ImageGenInput {
   shotId?: string
+  castNames?: string[]
   prompt: string
   style: VisualStyle
   width: number
@@ -98,7 +99,7 @@ export function supportsSceneMasterEdit(modelOverride?: string): boolean {
 
 async function realCustomOrComfy(input: ImageGenInput, cfg: ReturnType<typeof imageConfig>): Promise<ImageGenOutput> {
   const adapterType = resolveImageAdapter(cfg)
-  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
+  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, undefined, false, input.castNames)
   if (adapterType === 'http-custom') {
     log(`→ 사용자 지정 HTTP 이미지 생성 · ${cfg.model}`)
     const imageUrls: string[] = []
@@ -351,7 +352,7 @@ async function realSeedream(input: ImageGenInput, cfg: ReturnType<typeof imageCo
 
   const refs = (input.referenceImages ?? []).slice(0, 10)
   const withRefs = refs.length > 0
-  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, withRefs), input.signal)
+  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, withRefs), input.signal, undefined, false, input.castNames)
   const size = pickSeedreamSize(input.aspectRatio, input.width, input.height)
 
   const body: Record<string, unknown> = {
@@ -398,7 +399,7 @@ async function realOpenAiImage(input: ImageGenInput, cfg: ReturnType<typeof imag
   const { baseUrl, apiKey, model } = cfg
   if (!apiKey) throw new Error(t('aiError.imageMissingKey'))
   throwIfAborted(input.signal)
-  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
+  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, undefined, false, input.castNames)
   const request = await openAiImageRequest({ ...input, model, prompt })
   throwIfAborted(input.signal)
   const control = controlledSignal(input.signal, OPENAI_IMAGE_TIMEOUT_MS)
@@ -434,7 +435,7 @@ async function realLegacyGenerate(input: ImageGenInput, cfg: ReturnType<typeof i
     throw new Error('[image] VITE_IMAGE_BASE_URL 또는 VITE_IMAGE_API_KEY가 설정되지 않았습니다.')
   }
 
-  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, false), input.signal)
+  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, false), input.signal, undefined, false, input.castNames)
   const resp = await fetch(`${baseUrl}/images/generations`, {
     method: 'POST',
     headers: {
@@ -470,7 +471,7 @@ async function realLegacyEdit(input: ImageGenInput, cfg: ReturnType<typeof image
     throw new Error('이미지 편집 모드에는 referenceImages가 필요합니다.')
   }
 
-  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, true), input.signal)
+  const fullPrompt = await prepareMediaPrompt('image', buildPrompt(input, true), input.signal, undefined, false, input.castNames)
   const form = new FormData()
   form.append('model', model)
   form.append('prompt', fullPrompt)
@@ -513,7 +514,7 @@ async function realZealmanImage(
   const root = normalizeZealmanBaseUrl(String(cfg.baseUrl || '').trim())
   if (!root) throw new Error('[image] Zealman에서 이미지를 생성하려면 설정 → Zealman 미러에서 Base URL을 입력해 주세요.')
   const workflow = zealmanImageWorkflowById(cfg.model) || ZEALMAN_IMAGE_WORKFLOWS[0]
-  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, 10000)
+  const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, 10000, false, input.castNames)
   const width = Math.max(256, Math.round(input.width) || workflow.defaultWidth)
   const height = Math.max(256, Math.round(input.height) || workflow.defaultHeight)
   const seed = Math.floor(Math.random() * 2_147_483_647)
@@ -643,7 +644,7 @@ async function requestImage(
       adapterType !== 'comfyui-workflow' &&
       (isRelayImageEndpoint(cfg.baseUrl, cfg.provider) || adapterType === 'http-custom')
     ) {
-      const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal)
+      const prompt = await prepareMediaPrompt('image', buildPrompt(input, Boolean(input.referenceImages?.length)), input.signal, undefined, false, input.castNames)
       onProgress?.(input.referenceImages?.length ? '중계 API에서 이미지→이미지를 생성하는 중…' : '중계 API에서 텍스트→이미지를 생성하는 중…')
       const { blob, mimeType } = await apimartGenerateImage({
         baseUrl: cfg.baseUrl,

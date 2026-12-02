@@ -44,10 +44,14 @@ export function openingDirection(shot: Shot, useRoles = false): string {
   ].filter(Boolean).join(' ')
 }
 
+export function notIntroducedProps(shot?: Shot) {
+  return shot?.openingProps?.filter(prop => prop.notIntroduced).map(prop => prop.name) ?? []
+}
+
 export function openingCastDirection(shot: Shot, project: Project, references: ID[] = []) {
   const roles = resolveOpeningRoles(shot, project.subjects ?? [])
   const cast = openingFrameCast(shot, project)
-  if (!cast.length && !roles) return ""
+  if (!cast.length && !roles && !shot.openingProps) return ""
   const grouped = cast.length > 2
   const blocking = openingCompositionText(shot, shot.blocking)
   const roleLabel = (id?: ID) => {
@@ -67,13 +71,15 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
       `${character} is ${person.name}`,
       image >= 0 && `use identity Image ${image + 1} exclusively for ${character}`,
       side, focus,
-      wardrobe ? `fixed outfit: ${wardrobe}` : description && `appearance and base clothing: ${description}`
+      wardrobe && `fixed outfit: ${wardrobe}`,
+      description && `fixed appearance: ${description}. Preserve permanent anatomy even if it is outside the identity reference’s crop. Show these features where the shot framing allows`
     ].filter(Boolean).join(', ') + '.'
   })
-  const props = shot.openingProps?.filter(prop => prop.visible !== false).map(prop => {
+  const props = shot.openingProps?.filter(prop => prop.visible !== false && !prop.notIntroduced).map(prop => {
     const owner = (project.subjects ?? []).find(person => person.id === prop.ownerId)
     return `${prop.name}: ${owner ? (roleLabel(owner.id) || owner.name) + ', ' : ''}${prop.placement}`
   }).join('. ')
+  const futureProps = notIntroducedProps(shot)
   return [
     cast.length && `Cast limit: exactly ${cast.length} specified characters. Keep every listed person visibly in frame, including any background participant. An assigned foreground shoulder counts as that character. No extra people, no crowd, no duplicated character. Never swap faces, bodies, clothes or sides.`,
     ...people,
@@ -81,6 +87,7 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
     shot.openingRoles && roles?.left && roles.right && !roles.foreground &&
       `${roleLabel(roles.left.id)} and ${roleLabel(roles.right.id)} face each other. Any other named character stays behind that pair. Leave the rest of the background empty.`,
     !grouped && roles?.focus && roles.foreground && `Focus on ${roleLabel(roles.focus.id)} looking at ${roleLabel(roles.foreground.id)}, the near foreground partner. Only ${roleLabel(roles.focus.id)} has a clearly visible face. Keep the foreground partner's face out of view and both gazes off the lens.`,
+    futureProps.length && `These props have not yet appeared: ${futureProps.join(', ')}. Keep them entirely absent from the opening, even if a description or reference shows them.`,
     shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`
   ].filter(Boolean).join('\n')
 }

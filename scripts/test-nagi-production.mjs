@@ -25,7 +25,7 @@ after(async () => {
   if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
 })
 
-const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, restoreMinimumLipSyncClips, resolveExportCaptionCues } =
+const { buildTimelineFromShots, buildTimelineCaptionCues, clipAudioSelection, restoreAutomaticLipSyncClips, resolveExportCaptionCues } =
   await vite.ssrLoadModule('/src/utils/timeline.ts')
 const { useProjectStore } = await vite.ssrLoadModule('/src/stores/project.ts')
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
@@ -33,6 +33,13 @@ const { getImageConfig } = await vite.ssrLoadModule('/src/services/ai/runtime.ts
 const { validateToolAction } = await vite.ssrLoadModule('/src/services/canvas/toolRegistry.ts')
 const { recommendElevenLabsVoice } = await vite.ssrLoadModule('/src/services/ai/elevenLabsTts.ts')
 const { translateShotDialogue } = await vite.ssrLoadModule('/src/services/ai/dialogueTranslation.ts')
+
+
+test('21:9 영상은 비율을 유지한 채 가운데를 자르고 기본 영상은 여백을 유지합니다', async () => {
+  const { buildVideoFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/export.ts')
+  assert.match(buildVideoFilter(1920, 822, 30, 1, true), /increase.*crop=1920:822/)
+  assert.match(buildVideoFilter(1280, 720, 30, 1), /decrease.*pad=1280:720/)
+})
 
 test('기존 LTX 영상의 후반 더빙은 원음을 끄고 일반 샷 환경음은 유지합니다', () => {
   const shots = [
@@ -57,9 +64,9 @@ test('1초 미만의 립싱크 대사는 원래 자막 길이를 유지하고 �
   project.timeline = buildTimelineFromShots(project)
   assert.equal(project.timeline[0].duration, 2)
   const legacy = { ...project, timeline: [{ ...project.timeline[0], duration: 0.8 }] }
-  assert.equal(restoreMinimumLipSyncClips(legacy)[0].duration, 2)
+  assert.equal(restoreAutomaticLipSyncClips(legacy)[0].duration, 2)
   const edited = { ...legacy, timeline: [{ ...legacy.timeline[0], duration: 0.7, sourceIn: 0.1 }] }
-  assert.equal(restoreMinimumLipSyncClips(edited), edited.timeline)
+  assert.equal(restoreAutomaticLipSyncClips(edited), edited.timeline)
   assert.deepEqual(buildTimelineCaptionCues(project).map(({ start, end, text }) => ({ start, end, text })),
     [{ start: 0, end: 0.8, text: 'うん。' }])
 })
@@ -158,4 +165,21 @@ test('같은 프로젝트와 장면의 병렬 기준 이미지 요청은 하나�
   assert.notEqual(run(scene), retry)
   assert.equal(await retry, 2)
   assert.equal(calls, 3)
+})
+
+
+test('5초 립싱크 원본은 대사와 반응을 살려 자동 타임라인에서만 줄입니다', () => {
+  const shot = {
+    id: 'short-paced', index: 0, duration: 6, voiceover: '나기：うん。',
+    videoAssetId: 'synced', lipSyncVideos: { synced: 0.64 },
+    lipSyncSpeechStarts: { synced: 0.8 }, lipSyncVideoPlayback: { synced: 5 }
+  }
+  const project = { shots: [shot], timeline: [] }
+  const [clip] = buildTimelineFromShots(project)
+  assert.equal(clip.duration, 3.2)
+  assert.equal(restoreAutomaticLipSyncClips({ ...project, timeline: [{ ...clip, duration: 5 }] })[0].duration, 3.2)
+  assert.equal(restoreAutomaticLipSyncClips({ ...project, timeline: [{ ...clip, duration: 4 }] })[0].duration, 4)
+  shot.lipSyncVideos.synced = 3.84
+  shot.lipSyncSpeechStarts.synced = 0.66
+  assert.equal(buildTimelineFromShots(project)[0].duration, 5)
 })

@@ -920,13 +920,17 @@ async function renderShotFrame(
     onProgress?.(warning)
   }
   const castDirection = editsMaster ? openingCastDirection(shot, project.current, frameContext?.referenceIds) : ''
-  const prompt = editsMaster
+  const framePrompt = editsMaster
     ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground && cast.length <= 2))
     : frameContext?.prompt
       ? `${frameContext.prompt} ${openingExpression(shot)}`
       : shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
+  const wideCrop = aspectRatio === '21:9' || shotNodeAspect(project.current, shot.id, 'shotVideo') === '21:9'
+  const prompt = wideCrop
+    ? `${framePrompt} Protect the centered 21:9 crop: in a 16:9 source, keep full heads from crown to chin, eyelines and featured objects inside the middle 75% of the frame height. Leave the top and bottom 12.5% for expendable background. Keep this framing for close-ups too.`
+    : framePrompt
   const size = imageGenSize('shot', aspectRatio)
   const word = which === 'start' ? translate('canvasRunner.firstFrame') : translate('canvasRunner.lastFrame')
   onProgress?.(`이 샷의 ${word}을 생성하는 중(캐릭터·장면 참조 이미지 ${blobs.length}장)…`)
@@ -945,6 +949,7 @@ async function renderShotFrame(
         width: size.width,
         height: size.height,
         aspectRatio,
+        castNames: subjectsForShot(shot, project.current).map(subject => subject.name),
         resolution: docImageResolution(findCanvasNode((node) => node.type === 'shotFrames' && node.data.shotId === shot.id)),
         referenceImages: blobs.length ? blobs : undefined,
         referenceLabels: labels.length ? labels : undefined,
@@ -1779,6 +1784,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     if (!resuming && !lipSyncWav && ltxShotSpeechTooFast(shot, duration)) onProgress?.(translate('ltx.speechTooFast', { seconds: duration }))
     const result = await generateVideo({
       shotId: shot.id,
+      castNames: subjectsForShot(shot, p).map(subject => subject.name),
       prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
       lipSyncWav,
       imageBlob: first,

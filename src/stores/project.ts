@@ -30,7 +30,7 @@ import { compatibleShotAudioMode, effectiveShotAudioMode, isDigitalHumanSpeechPr
 import { rebuildCanvasGraph } from '@/services/canvas/layout'
 import { removeCanvasNodeReference } from '@/services/canvas/references'
 import { toSRT } from '@/services/ffmpeg/subtitle'
-import { buildTimelineCaptionCues, restoreMinimumLipSyncClips } from '@/utils/timeline'
+import { buildTimelineCaptionCues, restoreAutomaticLipSyncClips } from '@/utils/timeline'
 import { aspectToSize, isLandscapeAspect } from '@/utils/aspect'
 import type {
   Project,
@@ -222,7 +222,7 @@ export const useProjectStore = defineStore('project', () => {
         ),
         callBudget: p.agentState?.callBudget ?? 24
       }
-      p.timeline = restoreMinimumLipSyncClips(p)
+      p.timeline = restoreAutomaticLipSyncClips(p)
       if (p.folderPath) setActiveProjectDir(p.folderPath)
       p.settings = alignSettingsSize({
         ...defaultSettings(),
@@ -441,7 +441,7 @@ export const useProjectStore = defineStore('project', () => {
       ? { ...shot.lipSyncVideoPlayback, [assetId]: playbackDuration }
       : shot.lipSyncVideoPlayback
     const lipSyncSpeechStarts = lipSyncDuration ? { ...shot.lipSyncSpeechStarts, [assetId]: speechStart ?? 0 } : shot.lipSyncSpeechStarts
-    const nextDuration = shotPlaybackDuration({ ...shot, videoAssetId: assetId, lipSyncVideos, lipSyncVideoPlayback })
+    const nextDuration = shotPlaybackDuration({ ...shot, videoAssetId: assetId, lipSyncVideos, lipSyncVideoPlayback, lipSyncSpeechStarts })
     const changedDuration = previousDuration !== nextDuration
     const changedSpeech = shotLipSyncDuration(shot) !== lipSyncVideos?.[assetId] ||
       (shot.lipSyncSpeechStarts?.[shot.videoAssetId || ""] ?? 0) !== (lipSyncSpeechStarts?.[assetId] ?? 0)
