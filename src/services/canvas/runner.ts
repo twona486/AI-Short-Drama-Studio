@@ -71,7 +71,7 @@ import { resolveOpeningRoles, missingOpeningIdentityRefs, openingFrameCast, coll
 import { resolveShotPlace } from '@/utils/shotPlace'
 import { DIRECTOR_TIMELINE_SPEC, directorTimelineIssue, h3DirectorBodyIssue, preservesScreenText } from '@/utils/shotPrompt'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
-import { stillModeForShot, shotsMissingKeyframe, shotsMissingStoryboard, needsShotFrames, shotUsesFrames } from '@/utils/videoStill'
+import { stillModeForShot, shotsMissingKeyframe, shotsMissingStoryboard, needsShotFrames, shotUsesFrames, usesLtxMotionFrames, reviewedLtxMotionFrames } from '@/utils/videoStill'
 import {
   extractPlayDirectives,
   extractSceneSlice
@@ -96,6 +96,7 @@ import {
   shotImageSendPrompt,
   defaultShotImagePrompt,
   shotFrameSendPrompt,
+  ltxMotionEndFramePrompt,
   subjectSendPrompt,
   propSendPrompt,
   videoSendPrompt
@@ -924,7 +925,7 @@ async function renderShotFrame(
   const framePrompt = editsMaster
     ? sceneMasterEditPrompt(shot, labels.slice(1), frameContext?.prompt, openingFrameCast(shot, project.current).map(person => person.name), castDirection, Boolean(roles?.focus && roles.foreground && cast.length <= 2))
     : frameContext?.prompt
-      ? `${frameContext.prompt} ${openingExpression(shot)}`
+      ? `${frameContext.prompt} ${which === 'start' ? openingExpression(shot) : ''}`
       : shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
@@ -993,6 +994,11 @@ export async function generateShotFramePair(
   signal?: AbortSignal
 ) {
   ensureNotCancelled(signal)
+  if (usesLtxShotVideo(shot) && usesLtxMotionFrames(shot)) {
+    const last = await regenerateShotFrame(shot, 'end', onProgress, signal)
+    onProgress?.(translate('ltx.reviewMotionFrames'))
+    return { last }
+  }
   const project = useProjectStore()
   const assets = useAssetsStore()
   if (!project.current) throw new Error('열려 있는 프로젝트가 없습니다.')
@@ -1088,6 +1094,25 @@ export async function regenerateShotFrame(
     })
   }
   shot = refreshShot(shot.id)
+  if (which === 'end' && usesLtxShotVideo(shot) && usesLtxMotionFrames(shot)) {
+    const p = project.current
+    const node = canvasVideoNodeForShot(shot)
+    const aspect = ltxGenerationAspect(shotNodeAspect(p, shot.id, 'shotVideo'))
+    if (!aspect) throw new Error(translate('ltx.aspect'))
+    requireSingleFrames(shot.firstFrameAssetId)
+    const first = await prepareLtxShotStart(shot, p, node, aspect, onProgress, signal)
+    shot = refreshShot(shot.id)
+    const frame = await renderShotFrame(shot, 'end', [first], ['the opening frame of this shot'],
+      onProgress, signal, { referenceIds: [], aspectRatio: aspect, prompt: ltxMotionEndFramePrompt(shot, p) })
+    if (project.current?.id !== projectId) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
+    const latest = refreshShot(shot.id)
+    if (latest.firstFrameAssetId !== shot.firstFrameAssetId || latest.lastFrameAssetId !== shot.lastFrameAssetId) {
+      throw new Error(translate('ltx.reviewMotionFrames'))
+    }
+    project.updateShot(shot.id, { lastFrameAssetId: frame.id, ltxFrameReview: undefined })
+    await project.save()
+    return frame
+  }
   const opening = which === "start"
   const p = opening ? await ensureOpeningScene(shot, project.current, onProgress, signal) : project.current
   const { refs, blobs, labels } = await collectFrameRefBlobs(shot, p, onProgress, undefined, false, opening)
@@ -1557,6 +1582,7 @@ export function estimateShotFrameCosts(shot: Shot, seen = new Set<string>()): Ge
   const p = useProjectStore().current
   if (!p) return []
   const frame = estimateShotImage(p, shot, 'shotImage')
+  if (usesLtxShotVideo(shot) && usesLtxMotionFrames(shot)) return shot.firstFrameAssetId ? [frame] : [frame, frame]
   const refs = videoRequiresStoryboard(p) && !shotUsesFrames(shot, p) && !shot.boardAssetId
     ? [estimateShotImage(p, shot, 'shotBoard')]
     : estimateMissingReferences(p, shot, usesSceneOpening(shot, p) ? openingFrameCast(shot, p) : undefined, seen)
@@ -1704,7 +1730,10 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     throw new Error(translate('lipSync.unavailable'))
   }
   if (resuming || (canvasVideoModelForShot(shot) === 'h3' && isLtxProfile(profile))) {
-    if (!resuming) requireSingleFrames(shot.firstFrameAssetId, wantsLipSync ? undefined : shot.lastFrameAssetId)
+    const motionFrames = usesLtxMotionFrames(shot)
+    const useLastFrame = !wantsLipSync && shot.ltxMotionFrames !== false
+    if (!resuming && motionFrames && !reviewedLtxMotionFrames(shot)) throw new Error(translate('ltx.reviewMotionFrames'))
+    if (!resuming) requireSingleFrames(shot.firstFrameAssetId, useLastFrame ? shot.lastFrameAssetId : undefined)
     const p = project.current
     const resumeTaskId = shot.videoTaskId
     const aspectRatio = ltxGenerationAspect(shotNodeAspect(p, shot.id, 'shotVideo'))
@@ -1776,6 +1805,9 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         prompt: ltxLipSyncFramePrompt(target, sceneForShot(shot, p)?.name),
         subject
       })
+    } else if (!resuming && motionFrames) {
+      first = await tryLoadRefImageBlob(shot.firstFrameAssetId)
+      if (!first) throw new Error(translate('ltx.missingFrame'))
     } else if (!resuming) {
       first = await prepareLtxShotStart(shot, p, videoNode, requestAspect, onProgress, signal)
     }
@@ -1783,13 +1815,15 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     if (project.current?.id !== p.id) throw new DOMException(translate('ltx.projectChanged'), 'AbortError')
     const duration = nearestVideoDuration(shot.duration, videoDurationCapability({ profile, resolution: videoResolution }).durations)
     if (!resuming && !lipSyncWav && ltxShotSpeechTooFast(shot, duration)) onProgress?.(translate('ltx.speechTooFast', { seconds: duration }))
+    const lastFrameBlob = !resuming && useLastFrame ? await tryLoadRefImageBlob(shot.lastFrameAssetId) : undefined
+    if (!resuming && motionFrames && !lastFrameBlob) throw new Error(translate('ltx.missingFrame'))
     const result = await generateVideo({
       shotId: shot.id,
       castNames: subjectsForShot(shot, p).map(subject => subject.name),
       prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
       lipSyncWav,
       imageBlob: first,
-      lastFrameBlob: resuming || lipSyncWav ? undefined : await tryLoadRefImageBlob(shot.lastFrameAssetId),
+      lastFrameBlob,
       duration: shot.duration,
       ...aspectToSize(requestAspect),
       aspectRatio: requestAspect,

@@ -79,6 +79,9 @@ export interface Shot {
   visualPrompt: string
   /** 영상의 주 동작, 화면에서 식별할 수 있는 주체와 방향 및 끝 상태. */
   motionDirection?: string
+  largeMotionEndState?: string
+  ltxMotionFrames?: boolean
+  ltxFrameReview?: { first: ID; last: ID }
   /** 프로젝트 전체 샷에 적용되는 분위기와 미학. */
   aesthetic?: string
   /** 빗소리, 배가 흔들리는 소리, 불이 타는 소리 등 효과음 묘사. */

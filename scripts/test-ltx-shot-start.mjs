@@ -6,6 +6,12 @@ import { build, transform } from 'esbuild'
 const { outputFiles: [ltx] } = await build({ entryPoints: ['src/services/ai/ltxOptions.ts'], bundle: true, write: false, format: 'esm' })
 const { ltxGenerationAspect } = await import('data:text/javascript;base64,' + Buffer.from(ltx.contents).toString('base64'))
 
+const { outputFiles: [still] } = await build({
+  entryPoints: ['src/utils/videoStill.ts'], bundle: true, write: false, format: 'esm',
+  alias: { '@': new URL('../src', import.meta.url).pathname }
+})
+const { usesLtxMotionFrames, reviewedLtxMotionFrames } = await import('data:text/javascript;base64,' + Buffer.from(still.contents).toString('base64'))
+
 const DRAW_THINGS_PROVIDER = 'draw-things'
 const source = readFileSync(new URL('../src/services/canvas/runner.ts', import.meta.url), 'utf8')
 const start = source.indexOf('async function prepareLtxShotStart(')
@@ -21,7 +27,8 @@ const { code } = await transform(
       setActiveProjectDir, nearestVideoDuration, videoDurationCapability, ltxShotSpeechTooFast,
       ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
       subjectsForShot, ltxLipSyncSpeaker, ltxLipSyncPrompt, generateSpeech, joinLipSyncWavs,
-      ltxDesktopAudioMax, ltxDesktopAudioResolution, ltxLipSyncFramePrompt, sceneForShot } = deps
+      ltxDesktopAudioMax, ltxDesktopAudioResolution, ltxLipSyncFramePrompt, sceneForShot,
+      usesLtxMotionFrames, reviewedLtxMotionFrames } = deps
     ${source.slice(start, end).replace('export async function generateShotVideo', 'async function generateShotVideo')}
     }
     return generateShotVideo
@@ -30,13 +37,14 @@ const { code } = await transform(
 )
 const { createRunner } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
 
-function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fixture', imageProvider, imageModel = 'fixture-model', lipSync = false, aspect = '9:16', checkResult } = {}) {
+function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fixture', imageProvider, imageModel = 'fixture-model', lipSync = false, lastFrameAssetId, largeMotionEndState, ltxMotionFrames, aspect = '9:16', checkResult } = {}) {
   const image = new Blob(['frame'])
+  const last = new Blob(['end frame'])
   const wide = new Blob(['wide keyframe'])
   const speaker = { id: 'speaker', name: 'Minji' }
   const events = []
-  const stored = new Map([['generated', image], ['existing', image], ['wide', wide]])
-  const shot = { id: 'shot', index: 0, visualPrompt: 'Street scene', duration: 12, audioMode: lipSync ? 'ltx-lip-sync' : undefined, firstFrameAssetId, imageAssetId, videoTaskId }
+  const stored = new Map([['generated', image], ['existing', image], ['wide', wide], ['end', last], ['replacement', last]])
+  const shot = { id: 'shot', index: 0, visualPrompt: 'Street scene', duration: 12, audioMode: lipSync ? 'ltx-lip-sync' : undefined, firstFrameAssetId, lastFrameAssetId, largeMotionEndState, ltxMotionFrames, imageAssetId, videoTaskId }
   const project = {
     current: { id: 'p', subjects: [speaker, { id: 'other' }] },
     async checkShotLipSync() { return true },
@@ -60,6 +68,8 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
     isLtxTask: (id) => id?.startsWith('ltx-desktop:'),
     isLtxProfile: () => true,
     ltxGenerationAspect,
+    usesLtxMotionFrames,
+    reviewedLtxMotionFrames,
     getAIMode: () => checkResult ? 'real' : 'demo',
     getVideoConfig: () => ({ provider: 'ltx-desktop', apiKey: 'fixture' }),
     isLtxDesktop: () => true,
@@ -103,6 +113,7 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
       events.push('video')
       assert.equal(input.imageBlob, videoTaskId ? undefined : image)
       assert.equal(input.resumeTaskId, videoTaskId)
+      assert.equal(input.lastFrameBlob, !videoTaskId && !lipSync && ltxMotionFrames !== false ? stored.get(shot.lastFrameAssetId) : undefined)
       assert.equal(input.prompt, lipSync ? 'Minji speaks to the camera' : 'Street scene')
       assert.equal(Boolean(input.lipSyncWav), lipSync)
       return { blob: new Blob(['movie']), prompt: input.prompt }
@@ -197,4 +208,26 @@ test('립싱크에서 직접 지정한 시작 프레임은 그대로 사용합�
   await run()
   assert.equal(shot.lipSyncFrame, undefined)
   assert.deepEqual(events, ['video', 'save'])
+})
+
+test('LTX 영상은 현재의 두 프레임을 확인한 후에만 요청을 보내고 끝 프레임을 전달합니다', async () => {
+  const { run, events, shot } = fixture({
+    firstFrameAssetId: 'existing', lastFrameAssetId: 'end',
+    largeMotionEndState: 'The mask is in her own right hand.'
+  })
+  await assert.rejects(run, /ltx.reviewMotionFrames/)
+  assert.deepEqual(events, [])
+  shot.ltxFrameReview = { first: 'existing', last: 'end' }
+  await run()
+  assert.ok(events.includes('video'))
+  shot.lastFrameAssetId = 'replacement'
+  await assert.rejects(run, /ltx.reviewMotionFrames/)
+})
+
+test('LTX에서 시작·끝 모드를 끄면 예전에 만든 끝 프레임을 보내지 않습니다', async () => {
+  const { run } = fixture({
+    firstFrameAssetId: 'existing', lastFrameAssetId: 'end',
+    largeMotionEndState: 'The mask is in her own right hand.', ltxMotionFrames: false
+  })
+  await run()
 })

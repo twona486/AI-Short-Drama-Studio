@@ -287,6 +287,15 @@ export default {
     "rateLimit": "LTX Desktop의 요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요."
   },
   "ltx": {
+    "largeMotion": "큰 동작",
+    "motionDirection": "LTX 주 동작",
+    "motionDirectionHint": "인물의 의상과 화면 위치, 움직이는 방향과 끝 상태를 적어요.",
+    "motionFrameMode": "시작·끝 프레임을 사용해요",
+    "buildMotionEnd": "끝 프레임 만들기",
+    "rebuildMotionEnd": "끝 프레임 다시 만들기",
+    "approveMotionFrames": "프레임 확인 완료",
+    "reviewMotionFramesHint": "두 프레임에서 인물과 소품의 위치를 확인한 뒤 영상을 만들 수 있어요.",
+    "reviewMotionFrames": "영상 생성 전에 영상 탭에서 시작·끝 프레임을 확인해 주세요.",
     "cloudName": "LTX API (클라우드)",
     "speechTooFast": "대사가 실제 생성 길이인 {seconds}초에 비해 길어요. 대사를 나누거나 샷 길이를 늘려 주세요.",
     "hint": "LTX Developer Console에서 발급한 API 키로 시작 프레임을 영상으로 만들어요.",

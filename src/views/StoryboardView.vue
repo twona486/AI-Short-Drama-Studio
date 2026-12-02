@@ -429,6 +429,7 @@ function movementLabel(m: Shot['cameraMovement']): string {
               @blur="updateField(s.id, 'title', s.title)"
             />
             <div class="shot-tags">
+              <Tag v-if="s.largeMotionEndState" size="sm" type="info">{{ $t('ltx.largeMotion') }}</Tag>
               <Tag v-if="shotCastLabel(s)" size="sm" type="accent">{{ shotCastLabel(s) }}</Tag>
               <Tag v-if="s.shotSize" size="sm">{{ s.shotSize }}</Tag>
               <Tag v-if="s.purpose" size="sm" type="info">{{ s.purpose }}</Tag>

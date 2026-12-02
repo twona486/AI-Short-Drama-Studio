@@ -350,6 +350,18 @@ export function defaultShotFramePrompts(shot: Shot, project: Project, context?: 
 }
 
 
+/** 완료된 동작을 보여 주는 이미지는 시작 프레임 한 장을 편집해 만든다. */
+export function ltxMotionEndFramePrompt(shot: Shot, project: Project) {
+  const override = shot.endFramePrompt?.trim()
+  if (override || !shot.largeMotionEndState) return shotFrameSendPrompt(shot, project, 'end')
+  return ensureStyleLock([
+    "Edit the opening image to show the completed action at rest.",
+    `Final still: ${shot.largeMotionEndState}`,
+    "Preserve the exact camera position, framing, identity, wardrobe, lighting and scenery. Change only the positions and props specified in the final still. Any other people and objects stay as in the opening image. Do not add or duplicate people, limbs or props.",
+    "Output a single still with no captions, panels or overlays."
+  ].join("\n"), project)
+}
+
 export function shotFrameSendPrompt(
   shot: Shot,
   project: Project,

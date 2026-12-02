@@ -1,6 +1,18 @@
 import ko from './ko'
 
 export default {
+  ltx: {
+    ...ko.ltx,
+    largeMotion: '大幅动作',
+    motionDirection: 'LTX 主要动作',
+    motionDirectionHint: '填写人物的服装、画面位置、动作方向和最终状态。',
+    motionFrameMode: '使用首尾帧',
+    buildMotionEnd: '生成尾帧',
+    rebuildMotionEnd: '重新生成尾帧',
+    approveMotionFrames: '确认首尾帧',
+    reviewMotionFramesHint: '确认两帧中人物和道具的位置后，即可生成视频。',
+    reviewMotionFrames: '请在视频页面确认首尾帧后再生成视频。'
+  },
   musicTrack: {
     "title": "生成背景音乐",
     "connection": "使用设置中的 ElevenLabs 配音密钥。请为密钥开启 Eleven Music 权限。",
