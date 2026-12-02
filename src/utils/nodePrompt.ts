@@ -357,6 +357,7 @@ export function ltxMotionEndFramePrompt(shot: Shot, project: Project) {
   return ensureStyleLock([
     "Edit the opening image to show the completed action at rest.",
     `Final still: ${shot.largeMotionEndState}`,
+    "If a prop changes position or owner, erase it from its opening location first. Reconstruct the uncovered face, body or background there, then put that same prop at the specified ending location exactly once.",
     "Preserve the exact camera position, framing, identity, wardrobe, lighting and scenery. Change only the positions and props specified in the final still. Any other people and objects stay as in the opening image. Do not add or duplicate people, limbs or props.",
     "Output a single still with no captions, panels or overlays."
   ].join("\n"), project)

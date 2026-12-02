@@ -13,7 +13,7 @@ after(() => vite.close())
 const { ltxShotPrompt, ltxLipSyncPrompt } = await vite.ssrLoadModule("/src/services/ai/ltxShotPrompt.ts")
 const { collectOpeningFrameRefs, collectShotKeyframeRefIds, missingOpeningIdentityRefs, resolveOpeningRoles } = await vite.ssrLoadModule("/src/utils/consistency.ts")
 const { activeSceneMasterId, openingCastDirection, sceneMasterEditPrompt } = await vite.ssrLoadModule("/src/utils/sceneMaster.ts")
-const { defaultShotFramePrompts, shotFrameSendPrompt } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
+const { defaultShotFramePrompts, shotFrameSendPrompt, ltxMotionEndFramePrompt } = await vite.ssrLoadModule("/src/utils/nodePrompt.ts")
 
 test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다", () => {
   const prompt = ltxShotPrompt({
@@ -301,4 +301,14 @@ test("미등장 소품은 시작과 영상에서 배제하고 의상이 있어�
   assert.match(start, /These props have not yet appeared: cucumber skewer/)
   assert.match(ltxShotPrompt(shot), /keep them out for the whole shot/i)
   assert.match(ltxLipSyncPrompt('Fox Girl', false, shot), /first appearance in this shot: cucumber skewer/)
+})
+
+
+test("LTX 끝 프레임 편집은 원래 위치의 이동 소품을 제거하도록 지시합니다", () => {
+  const shot = { largeMotionEndState: "The man at screen left is bare-faced. The girl at screen right holds the only mask." }
+  const project = { settings: { aspectRatio: "16:9" } }
+  const prompt = ltxMotionEndFramePrompt(shot, project)
+  assert.match(prompt, /screen left is bare-faced.*girl at screen right holds the only mask/)
+  assert.match(prompt, /erase it from its opening location first.*ending location exactly once/)
+  assert.doesNotMatch(prompt, /opening ownership|headroom/)
 })
