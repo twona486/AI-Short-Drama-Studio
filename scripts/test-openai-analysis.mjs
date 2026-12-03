@@ -397,5 +397,7 @@ test('단일 컷 추출은 대사 ID를 원문으로 조립하고 6샷 한도를
   })
   assert.deepEqual(result.shots.map(shot => shot.voiceover), lines)
   assert.match(prompts[0], /CUTTING GRAMMAR/)
+  assert.match(prompts[0], /tying a bracelet.*two consecutive shot entries.*affected character's face reacting/)
+  assert.match(prompts[0], /dialogue ledger IDs in source order, assigned once/)
   assert.doesNotMatch(prompts[0], /Never exceed \d+ shots|Combine nearby reactions/)
 })

@@ -78,3 +78,13 @@ export function shotsMissingFrames(project: Project | null | undefined): Shot[] 
 export function frameStagePending(project: Project | null | undefined): boolean {
   return needsShotFrames(project) && shotsMissingFrames(project).length > 0
 }
+
+/** LTX의 큰 동작 프레임 설정은 H3의 FL2VA 연결과 별도로 적용한다. */
+export function usesLtxMotionFrames(shot: Shot): boolean {
+  return shot.audioMode !== 'ltx-lip-sync' && (shot.ltxMotionFrames ?? Boolean(shot.largeMotionEndState))
+}
+
+export function reviewedLtxMotionFrames(shot: Shot): boolean {
+  return Boolean(shot.firstFrameAssetId && shot.lastFrameAssetId &&
+    shot.ltxFrameReview?.first === shot.firstFrameAssetId && shot.ltxFrameReview?.last === shot.lastFrameAssetId)
+}

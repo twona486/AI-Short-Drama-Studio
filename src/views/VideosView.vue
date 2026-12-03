@@ -13,7 +13,7 @@ import { t as translate } from '@/i18n'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore, useAssetsStore, useSettingsStore, useToastStore } from '@/stores'
-import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill } from '@/utils/videoStill'
+import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill, usesLtxMotionFrames, reviewedLtxMotionFrames } from '@/utils/videoStill'
 import { applyShotVideoModel } from '@/services/canvas/videoModel'
 import { generateShotVideo, generateShotFramePair, isFl2vaChainActive, rewriteShotPerformance, optimizeShotVideoPrompt } from '@/services/canvas/runner'
 import { mapPool, VIDEO_GEN_CONCURRENCY } from '@/services/canvas/jobs'
@@ -294,6 +294,37 @@ function toggleExpanded(id: string) {
   expanded.value = next
 }
 
+const renderingMotionEnds = ref(new Set<ID>())
+
+function motionFrameEditing(shot: Shot) {
+  return usesLtxShotVideo(shot) && effectiveShotAudioMode(shot) !== 'ltx-lip-sync'
+}
+
+function needsMotionReview(shot: Shot) {
+  return motionFrameEditing(shot) && usesLtxMotionFrames(shot) && !reviewedLtxMotionFrames(shot)
+}
+
+async function renderMotionEnd(shot: Shot) {
+  const projectId = project.current?.id
+  if (renderingMotionEnds.value.has(shot.id)) return
+  renderingMotionEnds.value.add(shot.id)
+  try {
+    if (!await confirmGenerationBatch(translate('ltx.buildMotionEnd'), estimateShotFrameCosts(shot)) ||
+      project.current?.id !== projectId) return
+    await generateShotFramePair(shot)
+  } catch (error) {
+    if (project.current?.id === projectId) toast.error(error instanceof Error ? error.message : String(error))
+  } finally {
+    renderingMotionEnds.value.delete(shot.id)
+  }
+}
+
+function approveMotionFrames(shot: Shot) {
+  if (!shot.firstFrameAssetId || !shot.lastFrameAssetId) return
+  project.updateShot(shot.id, { ltxFrameReview: { first: shot.firstFrameAssetId, last: shot.lastFrameAssetId } })
+  void project.save()
+}
+
 async function generateOne(shot: Shot) {
   const projectId = project.current?.id
   if (!projectId || generating.value?.has(shot.id)) return
@@ -313,7 +344,7 @@ async function generateOne(shot: Shot) {
 
 function pendingVideos() {
   return shots.value.filter((shot) =>
-    !shot.videoAssetId && !generating.value?.has(shot.id) && !isLtxTask(shot.videoTaskId)
+    !shot.videoAssetId && !generating.value?.has(shot.id) && !isLtxTask(shot.videoTaskId) && !needsMotionReview(shot)
   ).sort((a, b) => a.index - b.index)
 }
 
@@ -453,6 +484,7 @@ async function next() {
         <div class="shot-head">
           <div class="shot-num">{{ shot.index + 1 }}</div>
           <div class="shot-title">{{ shot.title }}</div>
+          <Tag v-if="shot.largeMotionEndState" type="info" size="sm">{{ $t('ltx.largeMotion') }}</Tag>
           <Tag v-if="generating?.has(shot.id)" type="warning" size="sm">{{ $t('common.generating') }}</Tag>
           <Tag v-else-if="isLtxTask(shot.videoTaskId)" type="warning" size="sm">{{ $t('ltx.resume') }}</Tag>
           <Tag v-else-if="shot.videoAssetId" type="success" size="sm">{{ $t('common.generationComplete') }}</Tag>
@@ -527,15 +559,45 @@ async function next() {
 
         <div v-if="!isDigitalHuman" class="h3-mode-block">
           <H3GenModeSelect v-if="!usesLtxShotVideo(shot)" :model-value="shotH3Mode(shot)" @update:model-value="setShotH3Mode(shot, $event)" />
+          <label v-if="motionFrameEditing(shot)">
+            <input
+              type="checkbox"
+              :checked="usesLtxMotionFrames(shot)"
+              :disabled="renderingMotionEnds.has(shot.id) || generating?.has(shot.id)"
+              @change="project.updateShot(shot.id, { ltxMotionFrames: ($event.target as HTMLInputElement).checked })"
+            />
+            {{ $t('ltx.motionFrameMode') }}
+          </label>
           <FramePairSlots
             v-if="usesLtxShotVideo(shot) || shotUsesFrames(shot, project.current)"
-            :first-only="usesLtxShotVideo(shot) && effectiveShotAudioMode(shot) === 'ltx-lip-sync'"
+            :first-only="usesLtxShotVideo(shot) && (effectiveShotAudioMode(shot) === 'ltx-lip-sync' || shot.ltxMotionFrames === false)"
+            :last-required="motionFrameEditing(shot) && usesLtxMotionFrames(shot)"
             :first-id="shot.firstFrameAssetId"
             :last-id="shot.lastFrameAssetId"
-            :first-hint="$t(usesLtxShotVideo(shot) ? 'framePairSlots.singleFrameHint' : 'framePairSlots.selectStart')"
+            :first-hint="$t(usesLtxShotVideo(shot) && !usesLtxMotionFrames(shot) ? 'framePairSlots.singleFrameHint' : 'framePairSlots.selectStart')"
             @update:first-id="project.updateShot(shot.id, { firstFrameAssetId: $event })"
             @update:last-id="project.updateShot(shot.id, { lastFrameAssetId: $event })"
           />
+          <div v-if="motionFrameEditing(shot) && usesLtxMotionFrames(shot)">
+            <label>
+              {{ $t('common.endFramePrompt') }}
+              <textarea
+                class="prompt-edit"
+                rows="2"
+                :disabled="renderingMotionEnds.has(shot.id)"
+                :value="shot.endFramePrompt ?? ''"
+                :placeholder="shot.largeMotionEndState || $t('common.endFramePromptHint')"
+                @input="project.updateShot(shot.id, { endFramePrompt: ($event.target as HTMLTextAreaElement).value })"
+              />
+            </label>
+            <GradientButton size="sm" :loading="renderingMotionEnds.has(shot.id)" :disabled="renderingMotionEnds.has(shot.id) || generating?.has(shot.id)" @click="renderMotionEnd(shot)">
+              {{ $t(shot.lastFrameAssetId ? 'ltx.rebuildMotionEnd' : 'ltx.buildMotionEnd') }}
+            </GradientButton>
+            <GradientButton v-if="needsMotionReview(shot) && shot.firstFrameAssetId && shot.lastFrameAssetId" size="sm" :disabled="renderingMotionEnds.has(shot.id)" @click="approveMotionFrames(shot)">
+              {{ $t('ltx.approveMotionFrames') }}
+            </GradientButton>
+            <p v-if="needsMotionReview(shot)">{{ $t('ltx.reviewMotionFramesHint') }}</p>
+          </div>
         </div>
         <div class="shot-info">
           <div v-if="!isDigitalHuman" class="info-row">
@@ -624,13 +686,23 @@ async function next() {
           <pre v-if="expanded.has(shot.id)" class="composed">{{ composedPrompt(shot) }}</pre>
         </div>
 
+        <label v-if="usesLtxShotVideo(shot)">
+          {{ $t('ltx.motionDirection') }}
+          <textarea
+            class="prompt-edit"
+            rows="2"
+            :value="shot.motionDirection ?? ''"
+            :placeholder="$t('ltx.motionDirectionHint')"
+            @input="project.updateShot(shot.id, { motionDirection: ($event.target as HTMLTextAreaElement).value })"
+          />
+        </label>
         <div class="shot-actions">
           <GradientButton
             v-if="!shot.videoAssetId"
             size="sm"
             icon="✨"
             :loading="generating?.has(shot.id)"
-            :disabled="generating?.has(shot.id)"
+            :disabled="generating?.has(shot.id) || renderingMotionEnds.has(shot.id) || (!isLtxTask(shot.videoTaskId) && needsMotionReview(shot))"
             @click="generateOne(shot)"
           >
             {{ isLtxTask(shot.videoTaskId) && !generating?.has(shot.id) ? $t('ltx.resume') : $t('common.generateVideo') }}
