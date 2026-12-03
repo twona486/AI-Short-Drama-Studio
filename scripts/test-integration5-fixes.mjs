@@ -196,3 +196,19 @@ test('untranslated props and ambient sounds are corrected once while spoken lite
     'A boy holds a cucumber. Environmental sound: a bell rings. He says: "안녕"')
   assert.equal(calls.mock.callCount(), 2)
 })
+
+test('cast names stay canonical across translation and names-only English prompts need no paid call', async context => {
+  setActivePinia(createPinia())
+  useSettingsStore().addLlm({ name: 'Fixture', model: 'fixture', baseUrl: 'https://fixture.invalid/v1', apiKey: 'fixture' })
+  const calls = context.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body)
+    assert.match(body.messages[1].content, /DFS_MEDIA_CAST_0_END/)
+    assert.doesNotMatch(body.messages[1].content, /나기/)
+    return Response.json({ choices: [{ message: { content: 'DFS_MEDIA_CAST_0_END holds the fox mask. A bell rings.' } }] })
+  })
+  assert.equal(await translateMediaPrompt('나기는 여우 가면을 든다. 방울 소리.', undefined, true, ['나기']),
+    '나기 holds the fox mask. A bell rings.')
+  assert.equal(calls.mock.callCount(), 1)
+  assert.equal(await translateMediaPrompt('나기 holds the fox mask.', undefined, true, ['나기']), '나기 holds the fox mask.')
+  assert.equal(calls.mock.callCount(), 1)
+})

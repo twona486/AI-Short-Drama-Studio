@@ -60,7 +60,8 @@ test('한국어 장면 묘사는 영어로 보내고 대사와 간판 원문은 
     const { messages } = JSON.parse(options.body)
     const original = messages.at(-1).content
     const markers = original.match(/DFS_MEDIA_LITERAL_\d+_END/g) || []
-    const content = original.includes('Cast: 하루') ? 'Cast: 하루. He looks left.' : markers.length
+    const castMarker = original.match(/DFS_MEDIA_CAST_\d+_END/)?.[0]
+    const content = castMarker ? 'Cast: ' + castMarker + '. He looks left.' : original.includes('Cast: 하루') ? 'Cast: 하루. He looks left.' : markers.length
       ? `An empty rural railway platform at dawn. A sign reads ${markers[0]}.${markers[1] ? ` A narrator says in Korean: ${markers[1]}.` : ''}`
       : translations === 1 ? 'An empty rural railway platform at dawn.' : '영어로 옮기지 않은 설명'
     return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] })

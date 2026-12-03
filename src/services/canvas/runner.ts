@@ -1134,7 +1134,12 @@ export async function regenerateShotFrame(
       labels.push('the last frame of the previous shot; continue from this exact framing and lighting')
     }
   }
-  const asset = await renderShotFrame(shot, which, blobs, labels, onProgress, signal, opening && usesSceneOpening(shot, p) ? { referenceIds: refs, aspectRatio: shotNodeAspect(p, shot.id, "shotImage") } : undefined)
+  const ltxOpening = opening && usesLtxShotVideo(shot)
+  const ltxStartAspect = ltxOpening ? ltxGenerationAspect(shotNodeAspect(p, shot.id, 'shotVideo')) : undefined
+  if (ltxOpening && !ltxStartAspect) throw new Error(translate('ltx.aspect'))
+  const frameContext = opening && (usesSceneOpening(shot, p) || ltxOpening)
+    ? { referenceIds: refs, aspectRatio: ltxStartAspect ?? shotNodeAspect(p, shot.id, 'shotImage') } : undefined
+  const asset = await renderShotFrame(shot, which, blobs, labels, onProgress, signal, frameContext)
   if (nodeId && sentPrompt && project.current?.id === projectId) {
     project.patchCanvasNode(nodeId, { sentMediaPrompts: [sentPrompt] })
   }
