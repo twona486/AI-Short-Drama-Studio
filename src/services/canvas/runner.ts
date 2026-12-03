@@ -1829,6 +1829,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       shotId: shot.id,
       castNames: subjectsForShot(shot, p).map(subject => subject.name),
       prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
+      cameraMovement: 'static',
       lipSyncWav,
       imageBlob: first,
       lastFrameBlob,

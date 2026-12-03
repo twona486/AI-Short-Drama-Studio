@@ -320,7 +320,8 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
       submitted.push(body)
       const { params, inputs } = body
       if (body.contract_version !== 1 || Object.keys(body).sort().join() !== 'contract_version,inputs,params' ||
-          Object.keys(params).sort().join() !== 'aspectRatio,fps,model,prompt,resolution' ||
+          Object.keys(params).sort().join() !== 'aspectRatio,cameraMotion,fps,model,prompt,promptProvenance,resolution' ||
+          params.cameraMotion !== 'static' || params.promptProvenance !== 'enhanced' ||
           params.model !== 'ltx-2.5-fast' || params.fps !== 24 || params.aspectRatio !== '16:9' || params.resolution !== '540p' ||
           Object.keys(inputs).sort().join() !== 'audio,startFrame' || inputs.audio.assetId !== 'audio' ||
           inputs.startFrame?.assetId !== 'image') {

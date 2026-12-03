@@ -28,6 +28,9 @@ type LtxDesktopVideoSettings = {
   model: string
   resolution: LtxDesktopResolution
   aspect: '16:9' | '9:16'
+  cameraMotion?: 'static'
+  /** The app has already compiled and translated the generation prompt. */
+  promptProvenance?: 'enhanced'
 }
 
 export type LtxDesktopOperation =
