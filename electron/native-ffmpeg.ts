@@ -16,6 +16,8 @@ const framePattern = /^esrgan-frame-%07d\.(?:png|jpg)$/
 const number = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i
 const filters = /^(?:setpts|scale|pad|setsar|fps|format|fade|volume|aresample|aformat|anull|atempo|atrim|apad|asetpts|afade|adelay|amix|alimiter|overlay)(?:=|$)/
 const cropFilter = /^crop=[1-9]\d*:[1-9]\d*:\(iw-ow\)\/2:\(ih-oh\)\*(?:0\.\d{6}|1\.000000)$/
+// The full-frame compositor has one input/output and only fixed, file-free operations.
+const preservedFrameFilter = /^(?:setpts=\d+\.\d{4}\*PTS,)?split\[bg\]\[fg\];\[bg\]scale=([1-9]\d*):([1-9]\d*):force_original_aspect_ratio=increase,crop=\1:\2,boxblur=20:2\[blur\];\[fg\]scale=\1:\2:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos\[subject\];\[blur\]\[subject\]overlay=\(W-w\)\/2:\(H-h\)\/2,setsar=1,fps=[1-9]\d*(?:\.\d+)?,format=yuv420p$/
 const flags = new Set(['-y', '-shortest', '-an'])
 const values: Record<string, RegExp> = {
   '-loop': /^1$/, '-stream_loop': /^-1$/, '-framerate': number,
@@ -30,6 +32,7 @@ const values: Record<string, RegExp> = {
 function validFilterGraph(graph: string) {
   // Only the filters emitted by the export pipeline are permitted. None opens files.
   if (!/^[\w=+*.:,';()[\]/?|-]+$/.test(graph)) return false
+  if (preservedFrameFilter.test(graph)) return true
   const duckWindow = String.raw`clip\(min\(\(t-\(-?\d+\.\d{3}\)\)\/0\.12,\(\d+\.\d{3}-t\)\/0\.24\),0,1\)`
   const musicVolume = new RegExp(String.raw`volume='(\d+(?:\.\d+)?(?:e-\d+)?)(?:\*\(1-0\.45\*clip\(${duckWindow}(?:\+${duckWindow})*,0,1\)\))?':eval=frame`, 'g')
   const withoutExpressions = graph
