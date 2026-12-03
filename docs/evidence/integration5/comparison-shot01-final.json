@@ -1,0 +1,38 @@
+[
+  {
+    "row": "Before / integration test 5",
+    "time": 0.2,
+    "assetId": "video_mx7kr7du_8nvm",
+    "file": "shot01-final-0-0.png"
+  },
+  {
+    "row": "Before / integration test 5",
+    "time": 2.5,
+    "assetId": "video_mx7kr7du_8nvm",
+    "file": "shot01-final-0-1.png"
+  },
+  {
+    "row": "Before / integration test 5",
+    "time": 4.8,
+    "assetId": "video_mx7kr7du_8nvm",
+    "file": "shot01-final-0-2.png"
+  },
+  {
+    "row": "After / corrected candidate",
+    "time": 10.2,
+    "assetId": "video_mx7vjoom_mpap",
+    "file": "shot01-final-1-0.png"
+  },
+  {
+    "row": "After / corrected candidate",
+    "time": 12.5,
+    "assetId": "video_mx7vjoom_mpap",
+    "file": "shot01-final-1-1.png"
+  },
+  {
+    "row": "After / corrected candidate",
+    "time": 14.8,
+    "assetId": "video_mx7vjoom_mpap",
+    "file": "shot01-final-1-2.png"
+  }
+]

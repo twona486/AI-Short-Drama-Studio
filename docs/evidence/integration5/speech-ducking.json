@@ -1,0 +1,121 @@
+{
+  "clips": [
+    {
+      "shot": 5,
+      "start": 0,
+      "duration": 5,
+      "assetId": "video_mx7v8kz1_4hfs",
+      "speech": [
+        {
+          "start": 0.82,
+          "end": 1.14
+        }
+      ]
+    },
+    {
+      "shot": 14,
+      "start": 5,
+      "duration": 5,
+      "assetId": "video_mx7v144d_vo1b",
+      "speech": [
+        {
+          "start": 0.88,
+          "end": 1.1
+        },
+        {
+          "start": 1.28,
+          "end": 1.5
+        },
+        {
+          "start": 2.1,
+          "end": 3.08
+        },
+        {
+          "start": 3.62,
+          "end": 4.08
+        }
+      ]
+    },
+    {
+      "shot": 1,
+      "start": 10,
+      "duration": 5,
+      "assetId": "video_mx7unq7x_penw",
+      "speech": [
+        {
+          "start": 0.02,
+          "end": 1.46
+        }
+      ]
+    },
+    {
+      "shot": 20,
+      "start": 15,
+      "duration": 5,
+      "assetId": "video_mx7vfb36_5jiu",
+      "speech": [
+        {
+          "start": 0.02,
+          "end": 0.5
+        },
+        {
+          "start": 0.92,
+          "end": 1.12
+        },
+        {
+          "start": 1.38,
+          "end": 1.98
+        }
+      ]
+    }
+  ],
+  "missingSpeechTiming": [],
+  "ranges": [
+    {
+      "start": 0.82,
+      "end": 1.14
+    },
+    {
+      "start": 5.88,
+      "end": 6.1
+    },
+    {
+      "start": 6.28,
+      "end": 6.5
+    },
+    {
+      "start": 7.1,
+      "end": 8.08
+    },
+    {
+      "start": 8.620000000000001,
+      "end": 9.08
+    },
+    {
+      "start": 10.02,
+      "end": 11.46
+    },
+    {
+      "start": 15.02,
+      "end": 15.5
+    },
+    {
+      "start": 15.92,
+      "end": 16.12
+    },
+    {
+      "start": 16.38,
+      "end": 16.98
+    }
+  ],
+  "nativeMusicFilter": "[1:a]atrim=start=0.000:duration=6.000,asetpts=PTS-STARTPTS,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,afade=t=in:d=0.600,afade=t=out:st=4.800:d=1.200,adelay=0:all=1,volume='0.7310885872283591*(1-0.45*clip(clip(min((t-(0.700))/0.12,(1.380-t)/0.24),0,1)+clip(min((t-(5.760))/0.12,(6.340-t)/0.24),0,1)+clip(min((t-(6.160))/0.12,(6.740-t)/0.24),0,1)+clip(min((t-(6.980))/0.12,(8.320-t)/0.24),0,1)+clip(min((t-(8.500))/0.12,(9.320-t)/0.24),0,1)+clip(min((t-(9.900))/0.12,(11.700-t)/0.24),0,1)+clip(min((t-(14.900))/0.12,(15.740-t)/0.24),0,1)+clip(min((t-(15.800))/0.12,(16.360-t)/0.24),0,1)+clip(min((t-(16.260))/0.12,(17.220-t)/0.24),0,1),0,1))':eval=frame[music0];[0:a][music0]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[a]",
+  "nativeMusicExitCode": 0,
+  "nativeDuration": 20,
+  "fullFrameCompositorExitCodes": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "activityMethod": "20ms isolated-voice RMS; gaps <=160ms joined; attack120ms/release240ms; breaths may count as activity."
+}

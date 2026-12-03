@@ -1,0 +1,53 @@
+{
+  "scriptSha256": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+  "models": [
+    {
+      "model": "gpt-5.4-mini",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+      "shots": 28,
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        18,
+        19,
+        27
+      ]
+    },
+    {
+      "model": "gpt-6-luna",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+      "shots": 31,
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        19,
+        30
+      ]
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+      "shots": 37,
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        2
+      ]
+    }
+  ],
+  "terraPrimaryBatchElapsedMs": [
+    103577,
+    135393,
+    184061
+  ],
+  "miniValidation": "Received primary draft resumed; name resolver run on stored final output; primary generation was not replayed."
+}

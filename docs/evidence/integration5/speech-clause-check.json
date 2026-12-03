@@ -1,0 +1,7 @@
+{
+  "shot": 14,
+  "input": "The girl speaks with gentle insistence and makes a small final nod toward the boy.",
+  "retained": "The girl makes a small final nod toward the boy.",
+  "voiceover": "나기: 作って。私も帰んなきゃ。約束",
+  "prompt": "The girl named Nagi speaks naturally in sync with the input audio. Keep the mouth clearly visible in one continuous take. Keep eyes away from the lens. Follow the shot eyelines: 하루 looks screen right at 나기; 나기 looks screen left at 하루; no one looks into the lens.. Lock the camera position, lens and framing for the entire take, including the ending. Preserve the opening headroom and all visible hands and feet. Do not push in, zoom, reframe or move closer to a face. In 5 seconds, show only this action: The girl makes a small final nod toward the boy. Keep the mouth at rest during silence. Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame. Prop continuity: white fox mask: held in 나기’s left hand; red cord bell bracelet: single red cord bell bracelet on 나기’s right wrist; cucumber skewer: single bitten cucumber skewer in 나기’s hand. Facial performance: 나기: earnest, tearful, quietly firm on the promise, with a small sad smile. Preserve the intended emotion."
+}

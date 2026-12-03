@@ -1,63 +1,165 @@
 {
-  "status": "draft; paid runtime verification paused before projected 80 percent threshold",
+  "status": "complete with documented model quality limitations; not merged",
   "text": {
-    "knownTokenEstimateUsd": 0.7114226499999999,
+    "knownTokenEstimateUsd": 0.9842511999999998,
     "hardCeilingUsd": 1,
-    "pauseThresholdUsd": 0.8,
-    "nextRequestMaximumUsd": 0.10480375,
+    "continuedAfter80PercentApproved": true,
+    "successfulUsageResponses": 74,
     "models": {
       "gpt-5.4-mini": {
-        "responses": 31,
-        "promptTokens": 121526,
-        "completionTokens": 124142,
+        "responses": 39,
+        "promptTokens": 146617,
+        "completionTokens": 143551,
         "reasoningTokens": 0,
-        "knownTokenEstimateUsd": 0.6176426999999999
+        "usd": 0.72380145
       },
       "gpt-6-luna": {
-        "responses": 9,
-        "promptTokens": 37713,
-        "completionTokens": 29969,
+        "responses": 25,
+        "promptTokens": 52458,
+        "completionTokens": 41253,
         "reasoningTokens": 0,
-        "knownTokenEstimateUsd": 0.019697950000000002
+        "usd": 0.02676545
       },
       "gpt-6.1-terra": {
-        "responses": 4,
-        "promptTokens": 9004,
-        "completionTokens": 12566,
+        "responses": 10,
+        "promptTokens": 34064,
+        "completionTokens": 39185,
         "reasoningTokens": 0,
-        "knownTokenEstimateUsd": 0.07408200000000001
+        "usd": 0.2336843
       }
     }
   },
-  "extraction": {
-    "gpt-5.4-mini": {
-      "shots": 29,
-      "candidate": "intermediate",
-      "finalIdentityRecheck": "pending"
+  "extraction": [
+    {
+      "model": "gpt-5.4-mini",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+      "shots": 28,
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        18,
+        19,
+        27
+      ]
     },
-    "gpt-6-luna": {
+    {
+      "model": "gpt-6-luna",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
       "shots": 31,
-      "complete": true,
-      "HariHaluOccurrences": 0
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        19,
+        30
+      ]
     },
-    "gpt-6.1-terra": {
-      "shots": 14,
-      "complete": false,
-      "firstBatchElapsedMs": 120254,
-      "remaining": "blocked before transmission by verification budget guard"
+    {
+      "model": "gpt-6.1-terra",
+      "scriptHash": "9f0181fea017fc909f0ef7531780b2cdf6c2db58e0ff27706c580ec7513b715f",
+      "shots": 37,
+      "sourceDialogue": 19,
+      "missing": [],
+      "duplicated": [],
+      "outOfOrder": [],
+      "HariHalu": 0,
+      "needsReview": [
+        2
+      ]
+    }
+  ],
+  "media": {
+    "additionalImageRequests": 7,
+    "imageInputUsd": 0.265496,
+    "imageOutputUsd": 0.18642,
+    "elevenLabsRequests": 5,
+    "elevenLabsReservedCredits": 138,
+    "speechReportedCredits": 17,
+    "musicReportedCredits": null,
+    "elevenLabsResponses": [
+      {
+        "kind": "speech",
+        "maximum": 9,
+        "reservedTotal": 9,
+        "result": "speech",
+        "reportedCredits": 4,
+        "creditsBefore": 111932,
+        "creditsAfter": 111932
+      },
+      {
+        "kind": "music",
+        "maximum": 100,
+        "reservedTotal": 109,
+        "result": "music",
+        "creditsBefore": 111928,
+        "creditsAfter": 111928
+      },
+      {
+        "kind": "speech",
+        "maximum": 2,
+        "reservedTotal": 111,
+        "result": "speech",
+        "reportedCredits": 1,
+        "creditsBefore": 111845,
+        "creditsAfter": 111845
+      },
+      {
+        "kind": "speech",
+        "maximum": 25,
+        "reservedTotal": 136,
+        "result": "speech",
+        "reportedCredits": 11,
+        "creditsBefore": 111844,
+        "creditsAfter": 111844
+      },
+      {
+        "kind": "speech",
+        "maximum": 2,
+        "reservedTotal": 138,
+        "result": "speech",
+        "reportedCredits": 1,
+        "creditsBefore": 111833,
+        "creditsAfter": 111833
+      }
+    ],
+    "uniqueFreeRemoteLtxJobs": 5,
+    "latestSelectedVideos": {
+      "1": "video_mx7unq7x_penw",
+      "5": "video_mx7v8kz1_4hfs",
+      "14": "video_mx7v144d_vo1b",
+      "20": "video_mx7vfb36_5jiu"
+    },
+    "nativeFinal": {
+      "id": "video_mx7vjoom_mpap",
+      "duration": 20.023242,
+      "width": 1920,
+      "height": 822,
+      "sha256": "874a0912a86c937ac3b5a62cdaa34b051ab0847d59ae4626ebd62054ec62b9aa"
     }
   },
   "checks": {
-    "testsPassed": 151,
+    "testsPassed": 155,
     "build": "passed",
     "originalFilesChecked": 2959,
     "originalFilesChanged": 0,
     "electron": "stopped",
-    "devServer": "stopped"
+    "devServer": "stopped",
+    "hiddenWindowsOnly": true
   },
-  "media": {
-    "additionalImageRequests": 0,
-    "additionalElevenLabsRequests": 0,
-    "regenerationFrameComparison": "pending"
+  "limitations": [
+    "Residual ending scale change in generated lip-sync video despite lock prompt and static request.",
+    "Generated shot20 end image/video does not complete the requested offscreen exit.",
+    "Music response omits credit header; immediate balance snapshots lag; individual actual deduction unknown.",
+    "Frame samples do not establish phoneme-level lip-sync accuracy."
+  ],
+  "desktopRequest": {
+    "staticCameraAndEnhancedProvenanceCoveredByHttpContractTest": true,
+    "serverSpecEchoesEnhancedProvenance": true,
+    "serverSpecEchoesCameraMotion": false
   }
 }
