@@ -930,8 +930,7 @@ async function renderShotFrame(
       : shotFrameSendPrompt(shot, project.current, which, frameContext)
   const look = lookFromScript(project.current.script)
   const aspectRatio = frameContext?.aspectRatio ?? shotNodeAspect(project.current, shot.id, 'shotImage')
-  const editsOpeningFrame = which === 'end' && Boolean(frameContext?.prompt)
-  const wideCrop = !editsOpeningFrame && (aspectRatio === '21:9' || shotNodeAspect(project.current, shot.id, 'shotVideo') === '21:9')
+  const wideCrop = aspectRatio === '21:9' || shotNodeAspect(project.current, shot.id, 'shotVideo') === '21:9'
   const prompt = wideCrop
     ? `${framePrompt} ${CINEMA_SAFE_FRAMING}`
     : framePrompt

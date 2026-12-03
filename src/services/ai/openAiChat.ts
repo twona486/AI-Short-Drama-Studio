@@ -27,9 +27,6 @@ export function adaptOpenAiChatBody(baseUrl: string, body: Record<string, unknow
   const policy = openAiChatPolicy(model)
   if (policy.reasoningEffort) {
     payload.reasoning_effort = policy.reasoningEffort
-    if (typeof payload.max_completion_tokens === 'number') {
-      payload.max_completion_tokens = Math.max(policy.minOutputTokens, payload.max_completion_tokens)
-    }
     delete payload.temperature
   } else if (/^gpt-5\.(?:2(?:-|$)|4(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$)/i.test(model)) {
     payload.reasoning_effort = 'none'

@@ -1133,7 +1133,8 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
       // 일부 호환 API가 동시 JSON 형식 요청에서 시간 초과될 수 있다.
       // 프롬프트는 JSON을 우선 요청하고 파서는 일반 텍스트도 받는다.
       jsonMode: false,
-      maxTokens: Math.max(3200, cut ? coverageEstimate * 1100 : limit * 1300),
+      maxTokens: Math.max(3200, isOfficialOpenAi(getLlmConfig().baseUrl) ? openAiChatPolicy(model).minOutputTokens : 0,
+        cut ? coverageEstimate * 1100 : limit * 1300),
       signal: input.signal,
       timeoutMs: retry ? FILM_SHOT_OUTLINE_TIMEOUT_MS : 90_000
     })

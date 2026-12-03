@@ -28,7 +28,8 @@ test('GPT-6 extraction budgets disable optional reasoning and retain gateway con
     const body = { model, max_tokens: 7700, temperature: 0.35 }
     const actual = adaptOpenAiChatBody('https://api.openai.com/v1', body)
     assert.equal(actual.reasoning_effort, 'none')
-    assert.equal(actual.max_completion_tokens, 16384)
+    assert.equal(actual.max_completion_tokens, 7700)
+    assert.equal(openAiChatPolicy(model).minOutputTokens, 16384)
     assert.equal(actual.temperature, undefined)
     assert.ok(openAiChatPolicy(model).timeoutMs > 90_000)
     assert.deepEqual(adaptOpenAiChatBody('https://gateway.invalid/v1', body), body)
