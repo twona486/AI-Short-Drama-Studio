@@ -103,12 +103,18 @@ export interface ElevenLabsRequest {
   operation: ElevenLabsOperation
 }
 
+export interface ElevenLabsUsage {
+  credits?: number
+  creditsBefore?: number
+  creditsAfter?: number
+}
+
 export type ElevenLabsReply =
-  | { kind: "music"; audio: Uint8Array; credits?: number }
+  | ({ kind: "music"; audio: Uint8Array } & ElevenLabsUsage)
   | { kind: 'connection'; creditsRemaining?: number }
   | { kind: 'voices'; voices: ElevenLabsVoice[]; next?: string }
   | { kind: 'addVoice'; voice: string }
-  | { kind: 'speech'; wav: Uint8Array; durationMs: number; credits?: number; request: ElevenLabsSpeechRequest }
+  | ({ kind: 'speech'; wav: Uint8Array; durationMs: number; request: ElevenLabsSpeechRequest } & ElevenLabsUsage)
   | { kind: 'http'; status: number }
   | { kind: 'cancelled' | 'timeout' | 'network' | 'unauthorized' | 'credits' | 'unsupportedLanguage'
       | 'invalidModel' | 'invalidVoice' | 'emptySpeech' | 'textLimit' | 'invalidRequest' | 'invalidResponse'

@@ -27,6 +27,9 @@ export interface TTSInput {
 }
 
 export interface TTSOutput {
+  credits?: number
+  creditsBefore?: number
+  creditsAfter?: number
   blob: Blob
   mimeType: string
   durationMs?: number
@@ -319,7 +322,8 @@ export async function generateSpeech(input: TTSInput): Promise<TTSOutput> {
   const estimate = estimateSpeech(input, cfg)
   const record = captureGenerationCost(estimate, input.shotId)
   const result = await requestSpeech(input, cfg)
-  await record(result.elevenLabsRequest ? estimateSpeech({ text: result.elevenLabsRequest.text, model: result.model }, cfg) : estimate)
+  await record({ ...(result.elevenLabsRequest ? estimateSpeech({ text: result.elevenLabsRequest.text, model: result.model }, cfg) : estimate),
+    credits: result.credits, creditsBefore: result.creditsBefore, creditsAfter: result.creditsAfter })
   return result
 }
 
@@ -342,11 +346,11 @@ async function requestSpeech(input: TTSInput, cfg: ReturnType<typeof getTtsConfi
       voiceForSpeech(),
       directElevenLabsDelivery(input.text, input.instruction, input.delivery, input.signal)
     ])
-    const { wav, durationMs, request } = await elevenLabsRequest(cfg.encryptedElevenLabsKey, {
+    const { wav, durationMs, request, credits, creditsBefore, creditsAfter } = await elevenLabsRequest(cfg.encryptedElevenLabsKey, {
       kind: 'speech', model, voice, text, language: projectLanguage, previousText: input.delivery?.previousText, nextText: input.delivery?.nextText
     }, input.signal)
     const blob = new Blob([new Uint8Array(wav)], { type: 'audio/wav' })
-    return { blob, mimeType: blob.type, durationMs, model, elevenLabsRequest: request }
+    return { blob, mimeType: blob.type, durationMs, model, elevenLabsRequest: request, credits, creditsBefore, creditsAfter }
   }
   if (cfg.openAi) {
     if (!isOfficialOpenAiUrl(cfg.baseUrl)) throw new Error(t('openAiTtsErrors.officialAddress'))

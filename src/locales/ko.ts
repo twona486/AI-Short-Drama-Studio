@@ -1,5 +1,6 @@
 export default {
   musicTrack: {
+    "speechTimingMissing": "샷 {shot}의 발화 시각이 없어 음악을 자동으로 낮추지 않았습니다. 정확한 자동 낮춤이 필요하면 립싱크 영상을 다시 생성해 주세요.",
     "title": "배경음 만들기",
     "connection": "ElevenLabs 더빙 키를 음악 생성에도 사용해요. 키에 Eleven Music 권한을 켜 주세요.",
     "useConnection": "음악 연결을 ElevenLabs로 바꾸기",
@@ -30,7 +31,11 @@ export default {
     "title": "생성 비용",
     "total": "누적 예상 비용 {amount}",
     "unknown": "예상 금액을 알 수 없는 요청 {count}건",
-    "scope": "표시된 금액에는 이미지 출력 비용이 포함돼요. 프롬프트·참조 이미지 입력과 서비스 할인에 따라 청구액이 달라질 수 있어요.",
+    "scope": "글·이미지는 응답 토큰을 받으면 입력과 출력을 함께 계산해요. 과거 기록과 사용량이 없는 요청은 일부 비용이 미확인이에요. 공급자 응답 크레딧과 조회 잔액을 따로 표시하며, 잔액은 반영이 늦거나 다른 요청을 포함할 수 있어요. 금액은 최종 청구서와 다를 수 있어요.",
+    "unverified": "미확인",
+    "inputAmount": "포함된 입력 비용: {amount}",
+    "reportedCredits": "응답 크레딧: {credits}",
+    "creditBalance": "조회 잔액: {before} → {after}",
     "empty": "아직 생성 비용 기록이 없어요.",
     "shot": "샷 {number}",
     "shared": "공용·독립 생성",
@@ -287,6 +292,7 @@ export default {
     "rateLimit": "LTX Desktop의 요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요."
   },
   "ltx": {
+    "motionLipSyncLimit": "현재 LTX Desktop의 정확한 립싱크 입력은 음성과 시작 프레임만 지원해요. 끝 프레임은 적용되지 않아요. 시작·끝 동작을 우선하면 후반 더빙을 선택해 주세요.",
     "largeMotion": "큰 동작",
     "motionDirection": "LTX 주 동작",
     "motionDirectionHint": "인물의 의상과 화면 위치, 움직이는 방향과 끝 상태를 적어요.",
@@ -3057,7 +3063,7 @@ export default {
     "cinemaInspect": "머리 위치 확인 중…",
     "cinemaRisk": "머리나 가면이 잘릴 수 있습니다. 미리보기에서 확인하세요.",
     "cinemaInspectProgress": "21:9 구도 확인 중 · {current}/{total}",
-    "cinemaExportWarning": "21:9에서 머리나 가면이 잘릴 수 있는 클립을 확인해 주세요. {titles}",
+    "cinemaExportWarning": "인물이 잘릴 위험이 있는 클립은 흐린 배경 위에 원본 전체를 보존했습니다. 원본 영상의 잘림은 복원되지 않습니다. 결과를 확인해 주세요. {titles}",
     "addedShot": "샷을 추가했습니다 · {title}",
     "addedClips": "클립 {count}개를 추가했습니다.",
     "readVoiceFailed": "더빙을 읽지 못했습니다. {reason}",

@@ -10,7 +10,9 @@ import { desktop, isDesktop, providerRequest } from '@/services/desktop'
 import { parseJsonRobust } from '@/utils/jsonRepair'
 import { finalAnswerText } from './finalAnswer'
 import { mockLLM } from './mock'
-import { adaptOpenAiChatBody, isOfficialOpenAi } from './openAiChat'
+import { adaptOpenAiChatBody, isOfficialOpenAi, openAiChatPolicy } from './openAiChat'
+import { captureGenerationCost } from './generationCosts'
+import { priceOpenAiText } from './generationPricing'
 import { getAIMode, getLlmConfig, getVisionConfig } from './runtime'
 
 export type LLMContentPart =
@@ -146,7 +148,10 @@ export async function callLLM(req: LLMRequest): Promise<LLMResponse> {
   if (!baseUrl || !apiKey || !model) {
     throw new Error(translate(req.provider === 'vision' ? 'providerErrors.visionConfig' : 'providerErrors.llmConfig'))
   }
-  const timeoutMs = req.timeoutMs ?? 120_000
+  const timeoutMs = isOfficialOpenAi(baseUrl)
+    ? Math.max(req.timeoutMs ?? 120_000, openAiChatPolicy(model).timeoutMs)
+    : req.timeoutMs ?? 120_000
+  const recordCost = captureGenerationCost({ service: isOfficialOpenAi(baseUrl) ? 'OpenAI · 글' : '글 모델', model, usd: null })
   const control = controlledSignal(req.signal, timeoutMs)
 
   const withImages = hasImageParts(req.messages)
@@ -182,12 +187,21 @@ export async function callLLM(req: LLMRequest): Promise<LLMResponse> {
         authorization,
         body: payloadBody,
         timeoutMs
-      }))
+      })).catch(async error => {
+        if (isAbortError(error) || isRetryableNetwork(error)) {
+          await recordCost({ service: isOfficialOpenAi(baseUrl) ? 'OpenAI · 글' : '글 모델', model, usd: null })
+        }
+        throw error
+      })
       return {
         ok: res.ok,
         status: res.status,
         errText: res.ok ? '' : res.text,
-        json: async () => JSON.parse(res.text || '{}')
+        json: async () => {
+          const data = JSON.parse(res.text || '{}')
+          await recordCost(isOfficialOpenAi(baseUrl) ? priceOpenAiText(model, data.usage) : { service: '글 모델', model, usd: null })
+          return data
+        }
       }
     }
     const resp = await fetch(url, {
@@ -198,9 +212,18 @@ export async function callLLM(req: LLMRequest): Promise<LLMResponse> {
       },
       body: payloadBody,
       signal
+    }).catch(async error => {
+      if (isAbortError(error) || isRetryableNetwork(error)) {
+        await recordCost({ service: isOfficialOpenAi(baseUrl) ? 'OpenAI · 글' : '글 모델', model, usd: null })
+      }
+      throw error
     })
     const errText = resp.ok ? '' : await resp.text()
-    return { ok: resp.ok, status: resp.status, errText, json: () => resp.json() }
+    return { ok: resp.ok, status: resp.status, errText, json: async () => {
+      const data = await resp.json()
+      await recordCost(isOfficialOpenAi(baseUrl) ? priceOpenAiText(model, data.usage) : { service: '글 모델', model, usd: null })
+      return data
+    } }
   }
 
   const post = async (

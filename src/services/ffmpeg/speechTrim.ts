@@ -72,7 +72,7 @@ export async function trimTimelineBySpeech(
   return next
 }
 
-async function decodeMonoPcm(blob: Blob): Promise<{ samples: Float32Array; sampleRate: number }> {
+export async function decodeMonoPcm(blob: Blob): Promise<{ samples: Float32Array; sampleRate: number }> {
   try {
     const ctx = new AudioContext()
     const buffer = await ctx.decodeAudioData(await blob.arrayBuffer())

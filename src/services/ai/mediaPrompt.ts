@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { callLLM } from './client'
 import { reportMediaPrompt, type MediaKind } from './mediaPromptObserver'
 import { friendlyAiError, throwIfAborted } from './abort'
+import { getLlmConfig } from './runtime'
 
 const nonEnglishScript = /(?=\p{Letter})[^\p{Script=Latin}]/u
 const quoted = /"([^"\n]+)"/g
@@ -59,7 +60,7 @@ export async function translateMediaPrompt(prompt: string, signal?: AbortSignal,
   const identifiers = [...new Set(names.map(name => name.trim()))]
     .filter(name => nonEnglishScript.test(name) && prompt.includes(name))
     .sort((a, b) => b.length - a.length)
-  const key = JSON.stringify([prompt, identifiers])
+  const key = JSON.stringify([getLlmConfig().model, prompt, identifiers])
   const cached = cache.get(key)
   if (cached !== undefined) return cached
   const literals = protectMediaLiterals(prompt)
@@ -75,22 +76,32 @@ export async function translateMediaPrompt(prompt: string, signal?: AbortSignal,
         { role: 'user', content: literals.masked }
       ],
       temperature: 0,
-      useProviderOutputLimit: true,
+      maxTokens: Math.min(16_384, Math.max(4000, literals.masked.length * 2)),
       signal
     })
     throwIfAborted(signal)
-    const translated = result.content.trim()
+    let translated = result.content.trim()
     if (result.finishReason === 'length') throw new Error(t('mediaPrompt.outputTruncated'))
     if (!translated || translated.startsWith('```')) throw new Error(t('mediaPrompt.invalidFormat'))
-    let translatedForValidation = translated
-    for (const name of identifiers) {
+    const validationText = (text: string) => {
+      for (const name of identifiers) {
       const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       // Keep adjacent grammatical particles subject to translation.
-      translatedForValidation = translatedForValidation.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu'), '')
+        text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu'), '')
+      }
+      return text
     }
-    const matches = [...translatedForValidation.matchAll(quoted)]
-    if (nonEnglishScript.test(translatedForValidation.replace(quoted, '')) ||
-        matches.some(([, literal]) => nonEnglishScript.test(literal) && !prompt.includes(literal))) {
+    // Spoken/displayed text is already masked. Quoted props and ambience must also be English.
+    if (nonEnglishScript.test(validationText(translated))) {
+      const repair = await callLLM({ messages: [
+        { role: 'system', content: 'Correct only untranslated non-English descriptions in this English generation prompt, including prop names and environmental sounds even inside quotes. Preserve all actions, timings, English text, DFS_MEDIA_LITERAL markers and <d> tags exactly. Do not remove details. Return only the corrected prompt.' + (identifiers.length ? ` Keep these exact cast names: ${JSON.stringify(identifiers)}.` : '') },
+        { role: 'user', content: translated }
+      ], temperature: 0, maxTokens: Math.min(16_384, Math.max(4000, translated.length * 2)), signal })
+      throwIfAborted(signal)
+      if (repair.finishReason === 'length') throw new Error(t('mediaPrompt.outputTruncated'))
+      translated = repair.content.trim()
+    }
+    if (!translated || translated.startsWith('```') || nonEnglishScript.test(validationText(translated))) {
       throw new Error(t('mediaPrompt.untranslatedText'))
     }
     const restored = literals.restore(translated)

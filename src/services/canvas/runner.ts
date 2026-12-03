@@ -1,4 +1,5 @@
 import { CINEMA_SAFE_FRAMING } from '@/utils/cinemaCrop'
+import { speechActivityFromWav } from '@/services/ffmpeg/speechActivity'
 import { isPanelFrameImage } from "@/utils/frameImage"
 import { useToastStore } from "@/stores/toast"
 import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
@@ -1761,6 +1762,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     let lipSyncDuration = resuming && shot.lipSyncTask?.id === resumeTaskId ? shot.lipSyncTask?.duration : undefined
     let playbackDuration = lipSyncDuration ? shot.lipSyncTask?.playbackDuration : undefined
     let speechStart = lipSyncDuration ? shot.lipSyncTask?.speechStart : undefined
+    let speechRanges = lipSyncDuration ? shot.lipSyncTask?.speechActivity : undefined
     if (!resuming && wantsLipSync) {
       const lines = openAiLipSyncLines(shot, p)
       if (!lines.length) throw new Error(translate('lipSync.noDialogue'))
@@ -1796,6 +1798,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
       if (joined.duration > max) throw new Error(translate('lipSync.tooLong', { actual: joined.duration.toFixed(2), max }))
       if (joined.uploadDuration > max) throw new Error(translate('lipSync.paddingTooLong', { max }))
       lipSyncWav = joined.wav
+      speechRanges = speechActivityFromWav(joined.wav)
       lipSyncDuration = joined.duration
       playbackDuration = joined.playbackDuration
       speechStart = joined.speechStart
@@ -1839,7 +1842,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         project.updateShot(shot.id, {
           videoTaskId, videoProfileId: profile?.id,
           candidateVideoTask: generation ? { id: videoTaskId, generation } : undefined,
-          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration, speechStart } : undefined
+          lipSyncTask: lipSyncDuration ? { id: videoTaskId, duration: lipSyncDuration, playbackDuration, speechStart, speechActivity: speechRanges } : undefined
         })
         if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId, videoProfileId: profile?.id })
         await project.save()
@@ -1866,6 +1869,7 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
         ? asset.duration : undefined
       const playback = playbackDuration && measuredDuration ? Math.min(playbackDuration, measuredDuration) : playbackDuration
       project.assignShotVideo(shot.id, asset.id, lipSyncDuration, playback, speechStart)
+      if (speechRanges) project.updateShot(shot.id, { lipSyncSpeechActivity: { ...shot.lipSyncSpeechActivity, [asset.id]: speechRanges } })
       project.updateShot(shot.id, { candidateVideoTask: undefined, videoTaskId: undefined, lipSyncTask: undefined })
       if (videoNode) project.patchCanvasNode(videoNode.id, { videoTaskId: undefined })
       await project.save()
@@ -2858,7 +2862,7 @@ export async function runExtractStoryboard(
   const keepApproved = Boolean(stage && isPlayApproved(project.current))
   // 같은 대본에서 다시 실행할 때 완료한 작업 그룹의 결과를 재사용한다.
   const durationPolicy = activeStoryboardDuration()
-  const playKey = `shot-plan-${durationPolicy.cutProfile.strategy === 'coverage' ? 'v10' : 'v6'}:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
+  const playKey = `shot-plan-${durationPolicy.cutProfile.strategy === 'coverage' ? 'v11' : 'v6'}:${durationPolicy.cutProfile.strategy}:${dialogueLanguage(project.current.settings.dialogueLanguage)}:${scriptPlayKey(project.current.script.content || '')}:${resolveTargetDurationSec(project.current.script) || 0}:${durationPolicy.allowedShotDurations.join(',')}`
   const savedBatches = project.current.script.shotBatches
   const resumeBatches: Array<Record<string, unknown>[] | undefined> | undefined =
     savedBatches?.playKey === playKey

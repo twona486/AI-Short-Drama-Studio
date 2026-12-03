@@ -2,6 +2,44 @@ export interface GenerationEstimate {
   service: string
   model: string
   usd: number | null
+  /** Provider-reported usage, separate from a currency estimate. Missing never means zero. */
+  credits?: number
+  creditsBefore?: number
+  creditsAfter?: number
+  usageBasis?: 'tokens' | 'output-estimate'
+  inputUsd?: number | null
+}
+
+type OpenAiUsage = {
+  prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }
+  input_tokens_details?: { text_tokens?: number; image_tokens?: number; cached_tokens?: number }
+}
+
+// Standard rates verified 2026-12-04: https://developers.openai.com/api/docs/pricing
+export function priceOpenAiText(model: string, usage?: OpenAiUsage): GenerationEstimate {
+  const rate = ({ 'gpt-5.4-mini': [0.75, 4.5, 0.075], 'gpt-6-luna': [0.1, 0.5, 0.01],
+    'gpt-6.1-terra': [1, 5, 0.05] } as Record<string, number[]>)[model.replace(/-\d{4}-\d{2}-\d{2}$/, '')]
+  const input = usage?.prompt_tokens
+  const output = usage?.completion_tokens
+  const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0
+  const written = usage?.prompt_tokens_details?.cache_write_tokens ?? 0
+  const known = rate && [input, output, cached, written].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0) && cached + written <= input!
+  return { service: 'OpenAI · 글', model, usageBasis: 'tokens', usd: known
+    ? ((input! - cached - written) * rate[0] + cached * rate[2] + written * rate[0] * 1.25 + output! * rate[1]) / 1_000_000 : null }
+}
+
+export function priceOpenAiImageUsage(model: string, usage?: OpenAiUsage): GenerationEstimate {
+  const supported = /^gpt-image-(2|2\.[56]-(sunburst|flare))$/.test(model)
+  const detail = usage?.input_tokens_details
+  const text = detail?.text_tokens
+  const image = detail?.image_tokens
+  const output = usage?.output_tokens
+  // Missing breakdown cannot safely be interpreted as text-only input.
+  const known = supported && [text, image, output].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0) && !detail?.cached_tokens
+  const inputUsd = known ? (text! * 5 + image! * 8) / 1_000_000 : null
+  return { service: 'OpenAI', model, usageBasis: 'tokens', inputUsd,
+    usd: known ? inputUsd! + output! * 30 / 1_000_000 : null }
 }
 
 export interface GenerationCost extends GenerationEstimate {

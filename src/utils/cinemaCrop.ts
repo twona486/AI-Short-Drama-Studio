@@ -4,7 +4,13 @@ export type CinemaCropShot = Pick<Shot, 'shotSize' | 'visualPrompt' | 'propFocus
 export type FaceBounds = [top: number, bottom: number]
 
 export const CINEMA_RATIO = 21 / 9
-export const CINEMA_SAFE_FRAMING = 'Compose for the final 21:9 crop. In a taller source, reserve the upper and lower 12.5% for expendable background. Leave visible background above the crown, hair, helmet, ears or mask within the retained area, and keep the chin and key props inside it. For close-ups, pull back to a head-and-shoulders shot if needed. Keep that headroom throughout any camera push or subject motion.'
+export const CINEMA_SAFE_FRAMING = 'Compose for the final 21:9 crop. In a taller source, reserve the upper and lower 12.5% for expendable background. Keep the entire intended subject, including crown, hair, mask, hands, legs and shoes, inside the retained area with visible background margins. For full-body and wide shots, pull back enough to retain the feet throughout the movement. For close-ups, pull back to a head-and-shoulders shot if needed. Lock the framing and preserve this headroom and these margins through the ending; do not zoom or push in.'
+
+/** Face detection cannot prove that a full body, hands or feet fit a crop. */
+export function preserveCinemaFrame(shot?: CinemaCropShot, risk = false) {
+  const framing = `${shot?.shotSize || ''} ${shot?.visualPrompt?.split(/[.!?\n]/, 1)[0] || ''}`
+  return risk || !/\binsert\b|인서트|插入镜头/i.test(framing)
+}
 
 export function cropPosition(value: number | undefined, fallback = 0.5): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback

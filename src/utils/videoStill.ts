@@ -84,6 +84,11 @@ export function usesLtxMotionFrames(shot: Shot): boolean {
   return shot.audioMode !== 'ltx-lip-sync' && (shot.ltxMotionFrames ?? Boolean(shot.largeMotionEndState))
 }
 
+/** Desktop A2V's strict inputs contain audio and startFrame, without endFrame. */
+export function ltxMotionFramesLimitedByLipSync(shot: Shot): boolean {
+  return shot.audioMode === 'ltx-lip-sync' && Boolean(shot.ltxMotionFrames || shot.largeMotionEndState || shot.lastFrameAssetId)
+}
+
 export function reviewedLtxMotionFrames(shot: Shot): boolean {
   return Boolean(shot.firstFrameAssetId && shot.lastFrameAssetId &&
     shot.ltxFrameReview?.first === shot.firstFrameAssetId && shot.ltxFrameReview?.last === shot.lastFrameAssetId)

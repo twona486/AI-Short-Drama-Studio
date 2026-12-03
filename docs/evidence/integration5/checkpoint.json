@@ -1,0 +1,63 @@
+{
+  "status": "draft; paid runtime verification paused before projected 80 percent threshold",
+  "text": {
+    "knownTokenEstimateUsd": 0.7114226499999999,
+    "hardCeilingUsd": 1,
+    "pauseThresholdUsd": 0.8,
+    "nextRequestMaximumUsd": 0.10480375,
+    "models": {
+      "gpt-5.4-mini": {
+        "responses": 31,
+        "promptTokens": 121526,
+        "completionTokens": 124142,
+        "reasoningTokens": 0,
+        "knownTokenEstimateUsd": 0.6176426999999999
+      },
+      "gpt-6-luna": {
+        "responses": 9,
+        "promptTokens": 37713,
+        "completionTokens": 29969,
+        "reasoningTokens": 0,
+        "knownTokenEstimateUsd": 0.019697950000000002
+      },
+      "gpt-6.1-terra": {
+        "responses": 4,
+        "promptTokens": 9004,
+        "completionTokens": 12566,
+        "reasoningTokens": 0,
+        "knownTokenEstimateUsd": 0.07408200000000001
+      }
+    }
+  },
+  "extraction": {
+    "gpt-5.4-mini": {
+      "shots": 29,
+      "candidate": "intermediate",
+      "finalIdentityRecheck": "pending"
+    },
+    "gpt-6-luna": {
+      "shots": 31,
+      "complete": true,
+      "HariHaluOccurrences": 0
+    },
+    "gpt-6.1-terra": {
+      "shots": 14,
+      "complete": false,
+      "firstBatchElapsedMs": 120254,
+      "remaining": "blocked before transmission by verification budget guard"
+    }
+  },
+  "checks": {
+    "testsPassed": 151,
+    "build": "passed",
+    "originalFilesChecked": 2959,
+    "originalFilesChanged": 0,
+    "electron": "stopped",
+    "devServer": "stopped"
+  },
+  "media": {
+    "additionalImageRequests": 0,
+    "additionalElevenLabsRequests": 0,
+    "regenerationFrameComparison": "pending"
+  }
+}

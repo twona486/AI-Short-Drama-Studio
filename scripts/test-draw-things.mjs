@@ -115,7 +115,7 @@ test('한국어 장면 묘사는 영어로 보내고 대사와 간판 원문은 
   settings.update({ translateMediaPrompts: false })
   await generateImage(input)
   assert.equal(sent[2].prompt, source)
-  assert.equal(translations, 3)
+  assert.equal(translations, 4)
   settings.update({ translateMediaPrompts: true })
   await generateImage({ ...input, prompt: 'Cast: 하루. 왼쪽을 본다.', castNames: ['하루'] })
   assert.equal(sent.at(-1).prompt, 'Cast: 하루. He looks left.')

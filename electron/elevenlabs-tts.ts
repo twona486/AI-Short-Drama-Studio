@@ -55,6 +55,18 @@ export async function requestElevenLabs(
   }
 
   try {
+    async function balance() {
+      try {
+        const user = await (await request('/v1/user/subscription')).json() as { character_count?: number; character_limit?: number }
+        return typeof user.character_count === 'number' && typeof user.character_limit === 'number'
+          ? Math.max(0, user.character_limit - user.character_count) : undefined
+      } catch { return undefined }
+    }
+    function reportedCredits(response: Response) {
+      const header = response.headers.get('character-cost')
+      const value = header?.trim() ? Number(header) : NaN
+      return Number.isFinite(value) && value >= 0 ? value : undefined
+    }
     switch (operation?.kind) {
       case 'connection': {
         const user = await (await request('/v1/user')).json() as {
@@ -118,6 +130,7 @@ export async function requestElevenLabs(
             !Number.isInteger(durationMs) || durationMs < MUSIC_MIN_SECONDS * 1000 || durationMs > MUSIC_MAX_SECONDS * 1000) {
           throw new RequestError({ kind: "invalidRequest" })
         }
+        const creditsBefore = await balance()
         const response = await request("/v1/music?output_format=mp3_44100_128", {
           prompt: prompt.trim(), model_id: ELEVENLABS_MUSIC_MODEL, music_length_ms: durationMs, force_instrumental: true
         })
@@ -125,8 +138,7 @@ export async function requestElevenLabs(
         if (!audio.length || !response.headers.get("content-type")?.startsWith("audio/")) {
           throw new RequestError({ kind: "invalidResponse" })
         }
-        const cost = response.headers.get("character-cost")
-        return { kind: "music", audio, credits: cost ? Number(cost) : undefined }
+        return { kind: "music", audio, credits: reportedCredits(response), creditsBefore, creditsAfter: await balance() }
       }
       case 'speech': {
         const { model, voice, text, previousText, nextText } = operation
@@ -148,10 +160,10 @@ export async function requestElevenLabs(
             ? { next_text: nextText.slice(0, 1000) } : {})
         }
         if (process.env.DRAMA_FLOW_DEBUG_TTS === '1') console.info('[ElevenLabs TTS]', JSON.stringify({ voice, ...body }))
+        const creditsBefore = await balance()
         const response = await request(`/v1/text-to-speech/${voice}?output_format=pcm_24000`, { ...body })
-        const creditHeader = response.headers.get('character-cost')
         const pcm = Buffer.from(await response.arrayBuffer())
-        return { kind: 'speech', ...pcm16ToWav(pcm, SAMPLE_RATE), request: body, credits: creditHeader ? Number(creditHeader) : undefined }
+        return { kind: 'speech', ...pcm16ToWav(pcm, SAMPLE_RATE), request: body, credits: reportedCredits(response), creditsBefore, creditsAfter: await balance() }
       }
       default:
         throw new RequestError({ kind: 'invalidRequest' })

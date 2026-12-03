@@ -4,7 +4,6 @@ import { effectiveShotAudioMode, isVideoVoiceMode } from '@/utils/shot'
 import { baseAppearance } from '@/utils/baseAppearance'
 import { spokenTextOnly } from './dialogue'
 
-const SPEECH_DIRECTION = /\b(?:speech|says?|speaks?|speaking|spoken|talks?|talking|asks?|replies|whispers?|shouts?|utters?|dialogue|narrat\w*|voice[- ]?over|lip[- ]?sync)\b|\b(?:mouth|lips?) (?:stays? |remains? )?(?:closed|at rest)\b|말한다|말해요|말하며|대사|내레이션/i
 
 function oneLine(text?: string) {
   return (text || '').replace(/\s+/g, ' ').trim()
@@ -18,13 +17,18 @@ function spokenLines(text: string) {
   })
 }
 
-function withoutSpeech(text: string | undefined, spoken: string[]) {
+export function withoutSpeech(text: string | undefined, spoken: string[]) {
   let cleaned = (text || '').replace(/<d(?:\s[^>]*)?>[\s\S]*?<\/d\s*>/gi, '')
   for (const words of spoken) cleaned = cleaned.replaceAll(words, '')
   return cleaned
-    .split(/\r?\n|(?<=[.!?。！？])\s+(?=[A-Z가-힣])/u)
-    .filter((sentence) => !SPEECH_DIRECTION.test(sentence))
-    .join(' ')
+    .replace(/(?:^|(?<=[.!?])\s+)(?:[\p{L}]+\s+)?(?:keeps?|holds?)\s+(?:(?:his|her|their|the)\s+)?(?:mouth|lips?)\s+(?:closed|at rest)[.!?]?(?=\s*(?:$|[A-Z]))/giu, '')
+    .replace(/\b(?:while|when|as)\s+(?:(?:he|she|they)\s+)?(?:speaks?|speaking|talks?|talking|whispers?|whispering)(?:\s+(?:softly|quietly|naturally|gently|slowly|clearly|aloud))*/gi, '')
+    .replace(/\b(?:and\s+)?(?:then\s+)?(?:says?|speaks?|speaking|talks?|talking|asks?|replies|whispers?|shouts?|utters?)\b(?:\s+(?!(?:and|while|then|as|when)\b)[^\s,;.!?]+)*(?:[,;]\s*)?(?:\s*and\s+)?/gi, '')
+    .replace(/\b(?:mouth|lips?)\s+(?:moves?|moving|stays? closed|remains? closed|at rest)(?:\s+(?:naturally|in sync with (?:the )?(?:input )?audio))?/gi, '')
+    .replace(/(?:말하며|말하면서|말한다|말해요|말하기)/g, '')
+    .split(/\r?\n|(?<=[.!?。！？])\s+/u)
+    .filter(sentence => sentence.replace(/[\s.,:;!?]/g, '') && !/^(?:no |use no |keep .*no )?(?:speech|dialogue|narration|voice[- ]?over|lip[- ]?sync)\b/i.test(sentence.trim()))
+    .join(' ').replace(/\s+([.,;!?])/g, '$1').replace(/\s+/g, ' ').trim()
 }
 
 export function ltxShotSpeechTooFast(shot: Shot | undefined, seconds: number) {
@@ -43,7 +47,6 @@ const WARMTH = /\b(?:relieved|relief|warmth|gentle smile|fond|affection\w*)\b|�
 const WIDE = /\b(?:wide|long shot|establishing shot|ews|ws)\b|와이드|롱샷|원경/i
 const REFLECTIVE_DIALOGUE = /\b(?:goodbye|farewell|sorry)\b|미안|잘 가|さようなら|さよなら|ごめん/iu
 
-const SPEECH_TAIL = /[,;]\s+(?:and\s+)?(?:then\s+)?(?:she |he |they )?(?:says?|asks?|replies|speaks?|whispers?)\b[^.!?\n]*/gi
 
 function shotAction(prompt: string | undefined, duration: number, spoken: string[]) {
   const source = prompt || ""
@@ -58,7 +61,7 @@ function shotAction(prompt: string | undefined, duration: number, spoken: string
       ? [clean.slice(beat.index! + beat[0].length, beats[index + 1]?.index)]
       : []).join("\n")
     : segment ? "" : clean
-  return oneLine(withoutSpeech(visible.replace(SPEECH_TAIL, ""), spoken).split(/\r?\n|(?<=[.!?。！？])\s+/u)
+  return oneLine(withoutSpeech(visible, spoken).split(/\r?\n|(?<=[.!?。！？])\s+/u)
     .find(sentence => sentence.trim() && !FRAMING.test(sentence.trim())))
 }
 
@@ -69,12 +72,10 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[]) {
   const opening = (shot?.videoPrompt || shot?.compiledVideoPrompt || "").split(/[.!?\r\n]/u, 1)[0]
   const wide = WIDE.test(shot?.shotSize || opening)
   const ensemble = wide && ((shot?.subjectIds?.length ?? 0) !== 1 || Boolean(shot?.foreground))
-  const camera = !wide && peak
-    ? "Use one very slow, subtle push-in, with barely any change in framing."
-    : "Keep the camera nearly still, with only subtle natural drift."
+  const camera = 'Lock the camera position, lens and framing for the entire take, including the ending. Preserve the opening headroom and all visible hands and feet. Do not push in, zoom, reframe or move closer to a face.'
   const directedAction = /Show only segment/i.test(shot?.videoPrompt || "") ? undefined : shot?.motionDirection
   const physical = directedAction !== undefined
-    ? oneLine(withoutSpeech(directedAction.replace(SPEECH_TAIL, ""), spoken))
+    ? oneLine(withoutSpeech(directedAction, spoken))
     : shotAction(shot?.videoPrompt, duration, spoken) || shotAction(shot?.compiledVideoPrompt, duration, spoken)
   if (ensemble && !physical) return {
     physical,

@@ -257,10 +257,10 @@ export async function generateMusic(input: MusicGenInput): Promise<MusicGenOutpu
   const duration = input.duration ?? 24
   if (cfg.elevenLabs) {
     const record = captureGenerationCost(estimateMusic(duration))
-    const { audio } = await elevenLabsRequest(cfg.encryptedKey ?? "", {
+    const { audio, credits, creditsBefore, creditsAfter } = await elevenLabsRequest(cfg.encryptedKey ?? "", {
       kind: "music", prompt, durationMs: Math.round(Math.max(MUSIC_MIN_SECONDS, duration) * 1000)
     })
-    await record()
+    await record({ ...estimateMusic(duration), credits, creditsBefore, creditsAfter })
     const blob = new Blob([new Uint8Array(audio)], { type: "audio/mpeg" })
     return { blob, mimeType: blob.type, prompt, model: ELEVENLABS_MUSIC_MODEL }
   }
