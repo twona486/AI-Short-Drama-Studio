@@ -21,6 +21,9 @@ const { splitShotByCoverage } = await vite.ssrLoadModule('/src/services/ai/story
 const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 const { useProjectStore } = await vite.ssrLoadModule('/src/stores/project.ts')
 const { callLLM } = await vite.ssrLoadModule('/src/services/ai/client.ts')
+const { generateStoryboard } = await vite.ssrLoadModule('/src/services/ai/storyboard.ts')
+const { videoDurationCapability } = await vite.ssrLoadModule('/src/services/ai/capabilities/video.ts')
+const { castAliasCandidates, applyCastAliases } = await vite.ssrLoadModule('/src/services/ai/castIdentity.ts')
 const { translateMediaPrompt } = await vite.ssrLoadModule('/src/services/ai/mediaPrompt.ts')
 
 test('GPT-6 extraction budgets disable optional reasoning and retain gateway contracts', () => {
@@ -68,6 +71,22 @@ test('action ledger includes silent ending and separates literal dialogue from m
   assert.deepEqual(applyActionRepairs(source, [{ id: 'A1' }], [{ index: 0, sourceActionIds: ['A99'], motionDirection: 'wrong', videoPrompt: 'wrong' }]), source)
 })
 
+test('cast spelling resolution uses source identities and leaves dialogue, props and ambiguous mappings intact', () => {
+  const shots = [{ visualPrompt: 'Hari stands beside Nagi. Hari’s hand holds the bracelet. Hard lighting.',
+    videoPrompt: 'The camera stays behind Hari. Nagi looks toward Hari.', voiceover: '하루: 안녕.' }]
+  const candidates = castAliasCandidates(shots, ['하루', '나기'])
+  assert.deepEqual(new Set(candidates.map(row => row.alias)), new Set(['Hari', 'Nagi']))
+  const result = applyCastAliases(shots, ['하루', '나기'], ['Hari', 'Nagi'], [
+    { alias: 'Hari', sourceName: '하루' }, { alias: 'Nagi', sourceName: '나기' },
+    { alias: 'bracelet', sourceName: '나기' }, { alias: 'Unknown', sourceName: 'invented' }
+  ])
+  assert.match(result[0].visualPrompt, /하루 stands beside 나기.*bracelet.*Hard lighting/)
+  assert.equal(result[0].voiceover, shots[0].voiceover)
+  assert.deepEqual(applyCastAliases(shots, ['하루', '나기'], ['Hari'], [
+    { alias: 'Hari', sourceName: '하루' }, { alias: 'Hari', sourceName: '나기' }
+  ]), shots)
+})
+
 test('dialogue activity preserves internal pauses and maps trim/speed onto the timeline', () => {
   const samples = new Float32Array(6000)
   samples.fill(0.2, 1000, 1800)
@@ -87,6 +106,30 @@ test('short mixed-speaker exchanges split and rebind focus to the actual speaker
   assert.deepEqual(shots.map(shot => shot.voiceover), ['하루: 응.', '나기: 그래.'])
   assert.deepEqual(shots.map(shot => shot.openingRoles.focusId), ['haru', 'nagi'])
   assert.equal(shots[0].openingRoles.foregroundId, 'nagi')
+})
+
+test('a received storyboard draft resumes validation without rebilling the primary extraction', async context => {
+  setActivePinia(createPinia())
+  useSettingsStore().addLlm({ name: 'Fixture', model: 'gpt-5.4-mini', baseUrl: 'https://fixture.invalid/v1', apiKey: 'fixture' })
+  const primary = []
+  context.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.messages[0].content.includes('cutting editor for this excerpt')) primary.push(body)
+    return Response.json({ choices: [{ message: { content: '{"shots":[]}' } }] })
+  })
+  const drafts = []
+  const raw = { title: '대답해요', duration: 5, shotSize: 'medium', visualPrompt: '하루 and 나기 face each other on the bridge.',
+    videoPrompt: 'Beat 1 (0–2s): Medium framing on 하루 as 하루 nods. Beat 2 (2–5s): The same framing holds as 나기 answers.',
+    lines: ['D1', 'D2'], voiceover: '', subjectNames: ['하루', '나기'], sceneName: '다리' }
+  const { result } = await generateStoryboard({ topic: '대화', content: '#1 다리\n하루: 응.\n나기: 그래.', mode: 'extract',
+    extractStartAt: 'shots', extractStopAfter: 'shots', style: 'cinematic', aspectRatio: '21:9', shotDuration: 5,
+    cutProfile: videoDurationCapability({ profile: { provider: 'ltx-desktop' }, resolution: '720p' }).cutProfile,
+    existingSubjects: [{ id: 'haru', name: '하루', kind: 'person' }, { id: 'nagi', name: '나기', kind: 'person' }],
+    existingScenes: [{ id: 'bridge', name: '다리', description: 'An empty wooden bridge at night.' }],
+    resumeBatchDrafts: [[raw]], onBatchDraft: (index, rows) => drafts.push({ index, count: rows.length }) })
+  assert.equal(primary.length, 0)
+  assert.deepEqual(drafts, [{ index: 0, count: 1 }])
+  assert.equal(result.shots.map(shot => shot.voiceover).join('\n'), '하루: 응.\n나기: 그래.')
 })
 
 test('full-body and risky framing use an uncropped foreground over a filled background', () => {

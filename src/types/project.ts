@@ -317,6 +317,7 @@ export interface Script {
    * playKey가 같은 대본이면 이전 묶음을 재사용한다.
    */
   shotBatches?: {
+    drafts?: Record<string, Record<string, unknown>[]>
     playKey: string
     batches: Record<string, Array<Record<string, unknown>>>
   }

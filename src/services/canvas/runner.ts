@@ -2875,6 +2875,8 @@ export async function runExtractStoryboard(
   const resumeCount = resumeBatches
     ? Object.values(resumeBatches).filter((rows) => Array.isArray(rows) && rows.length).length
     : 0
+  const resumeDrafts = savedBatches?.playKey === playKey
+    ? Array.from({ length: 64 }, (_, index) => savedBatches.drafts?.[String(index)]) : undefined
   onProgress?.(
     extractStartAt === 'subjects'
       ? `${stage ? '캐릭터를 다시 추출하고 있어요.' : '캐릭터를 먼저 추출하고 있어요.'} 기존 장면과 스토리보드는 유지돼요…`
@@ -2950,11 +2952,23 @@ export async function runExtractStoryboard(
       workflowMode: project.current.script.workflowMode,
       verbatim: project.current.script.origin === 'imported',
       resumeBatchShots: resumeBatches,
+      resumeBatchDrafts: resumeDrafts,
+      onBatchDraft: async (index, rows) => {
+        if (!project.current?.script) return
+        const script = { ...project.current.script }
+        const same = script.shotBatches?.playKey === playKey ? script.shotBatches : undefined
+        script.shotBatches = { playKey, batches: { ...same?.batches }, drafts: { ...same?.drafts, [index]: rows } }
+        project.setScript(script)
+        await project.save()
+      },
       onBatchDone: (index, rows) => {
         if (!project.current?.script) return
         const script = { ...project.current.script }
+        const drafts = { ...(script.shotBatches?.playKey === playKey ? script.shotBatches.drafts : {}) }
+        delete drafts[String(index)]
         script.shotBatches = {
           playKey,
+          drafts,
           batches: {
             ...(script.shotBatches?.playKey === playKey ? script.shotBatches.batches : {}),
             [index]: rows

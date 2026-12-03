@@ -1,6 +1,7 @@
 import { baseAppearance } from '@/utils/baseAppearance'
 import { castContract, screenplayActions, missingActionIds, applyActionRepairs } from './scriptContract'
 import { isOfficialOpenAi, openAiChatPolicy } from './openAiChat'
+import { canonicalizeCastIdentity } from './castIdentity'
 import { DIALOGUE_LANGUAGES, dialogueLanguage, dialogueLanguagePrompt, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import type { VideoCutProfile } from './capabilities/video'
 import { SPLIT_RULES, coverageRules } from './storyboardSplitRules'
@@ -108,6 +109,9 @@ export interface StoryboardInput {
    * 배열 순서는 같은 대본을 buildShotWorkBatches로 나눈 결과와 일치해야 한다.
    */
   resumeBatchShots?: Array<Record<string, unknown>[] | undefined>
+  /** Received drafts still require action and dialogue validation before completion. */
+  resumeBatchDrafts?: Array<Record<string, unknown>[] | undefined>
+  onBatchDraft?: (index: number, shots: Record<string, unknown>[]) => void | Promise<void>
   /** 작업 그룹이 완료되거나 기존 결과를 재사용할 때 호출해 재개 지점을 기록한다. */
   onBatchDone?: (index: number, shots: Record<string, unknown>[], model?: string) => void
 }
@@ -1139,8 +1143,14 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
       timeoutMs: retry ? FILM_SHOT_OUTLINE_TIMEOUT_MS : 90_000
     })
   try {
-    const response = await ask()
+    const draft = input.resumeBatchDrafts?.[batch.index]
+    const response = draft?.length ? { content: JSON.stringify({ shots: draft }), model } : await ask()
     const rows = parseBatch(response.content)
+    if (rows.length) {
+      input.resumeBatchDrafts ??= []
+      input.resumeBatchDrafts[batch.index] = rows
+      await input.onBatchDraft?.(batch.index, rows)
+    }
     const seenLines = new Set<string>()
     let shots = rows.map((item: Record<string, unknown>): Record<string, unknown> => {
       if (cut && batch.ledger?.length && Array.isArray(item.lines)) {
@@ -1175,7 +1185,10 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
           maxTokens: Math.max(2000, missing.length * 700), signal: input.signal, timeoutMs: 180_000,
           messages: [
             { role: 'system', content: 'Restore the missing source actions in this storyboard without changing dialogue, shot order or identity. Match each missing action to the relevant existing shot and ensure every step is visibly completed in motionDirection and timed videoPrompt, retaining the shot’s other actions. Use exact source names, avoid gendered pronouns. Return JSON only: {"updates":[{"index":0,"sourceActionIds":["A1"],"motionDirection":"complete physical action","videoPrompt":"Beat 1 (0–3s): complete action"}]}. Each update must retain the existing shot duration. Only include genuinely matching shots; never assign an action that the shot cannot depict. For a missing distinct silent event, return an additions array of {"afterIndex":0,"shot":{...}} with a complete silent shot, sourceActionIds, duration, visualPrompt, motionDirection, videoPrompt, subjectNames and sceneName.' },
-            { role: 'user', content: JSON.stringify({ missingActions: actions.filter(action => missing.includes(action.id)), cast: directives, shots: shots.map((shot, index) => ({ index, ...shot })) }) }
+            { role: 'user', content: JSON.stringify({ missingActions: actions.filter(action => missing.includes(action.id)), cast: directives,
+              shots: shots.map((shot, index) => ({ index, title: shot.title, duration: shot.duration, voiceover: shot.voiceover,
+                motionDirection: shot.motionDirection, videoPrompt: shot.videoPrompt, sourceActionIds: shot.sourceActionIds,
+                subjectNames: shot.subjectNames, propState: shot.propState })) }) }
           ] })
         const raw = parseJsonRobust(repair.content)
         shots = applyActionRepairs(shots, actions, raw.updates)
@@ -2101,6 +2114,14 @@ ${extractPlayForSceneStage(play)}`
       }
     }
     parsed.dialogueNotice = await restoreExtractedDialogue(parsed, input, parallelModel)
+    if (coverage) {
+      try { parsed.shots = await canonicalizeCastIdentity(parsed.shots, parsed.subjects || [], parallelModel, input.signal) }
+      catch (error) {
+        if (input.signal?.aborted) throw error
+        parsed.shots = parsed.shots.map(shot => ({ ...shot, status: 'needs-review' as const }))
+        onProgress?.('캐릭터 이름의 일치를 확인하지 못했습니다. 원문 이름과 생성 지시문을 확인해 주세요.')
+      }
+    }
     if (coverage) parsed.shots = varyCoverageFraming(parsed.shots)
     const warnings = storyboardQualityIssues(parsed, input)
     if (warnings.length) {
