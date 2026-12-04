@@ -529,20 +529,62 @@ function guessLocationAnchor(name: string, description: string): string {
   return hit?.[0] || `${name} 기준점`
 }
 
+const SPEAKER_LINE = /^[\s>*-]*([\p{Script=Hangul}A-Za-z][\p{Script=Hangul}A-Za-z0-9· ]{0,15})(?:\s*[（(][^）)\n]{0,16}[）)])?\s*\*{0,2}[：:]\s*\*{0,2}\s*\S/u
+const SCENE_NUMBER_PREFIX = /^(?:(?:S#|#|씬\s*|장면\s*|scene\s+)\d+|\d+\s*장)(?=$|[\s｜|:：.\-–—])/i
+const INTERIOR_EXTERIOR_PREFIX = /^(?:반실외|실내|실외|INT\.|EXT\.)(?=$|[\s｜|:：-]|[A-Za-z])/i
+const SCENE_TIME = /^(?:낮|밤|새벽|저녁|아침|오후|해질녘|day|night|dawn|dusk|evening)$/i
+
+function plainSceneHeading(line: string): { name: string; lighting?: string; hasSlug: boolean; numbered: boolean } | null {
+  const heading = line.trim().replace(/^#{1,6}\s+/, '').replace(/^\*\*|\*\*$/g, '')
+  const number = heading.match(SCENE_NUMBER_PREFIX)?.[0]
+  const title = heading.slice(number?.length || 0).replace(/^[\s｜|:：.\-–—]+/, '')
+  const slug = title.match(INTERIOR_EXTERIOR_PREFIX)?.[0]
+  if (!number && !slug) return null
+  const value = title.slice(slug?.length || 0).replace(/^[\s｜|:：.\-–—]+/, '')
+  const [place, ...details] = value.replace(/^[【\[]|[】\]]$/g, '').split(/\s*[｜|]\s*/)
+  const [name, time] = (place || '').trim()
+    .replace(/\s*\((낮|밤|새벽|저녁|아침|오후|해질녘|day|night|dawn|dusk|evening)\)$/i, ' - $1')
+    .split(/\s+[-–—]\s+(?=(?:낮|밤|새벽|저녁|아침|오후|해질녘|day|night|dawn|dusk|evening)$)|\s+(?=(?:낮|밤|새벽|저녁|아침|오후|해질녘|day|night|dawn|dusk|evening)$)/i)
+  const lighting = time || details.find(part => SCENE_TIME.test(part))
+  return { name: SCENE_TIME.test(name) ? '' : name, lighting, hasSlug: Boolean(slug), numbered: Boolean(number) }
+}
+
+function screenplaySpeaker(line: string): string {
+  if (plainSceneHeading(line)) return ''
+  const name = line.match(SPEAKER_LINE)?.[1].trim() || ''
+  return !name || isFieldLabelName(name) || SKIP_SUBJECT.test(name) ? '' : name
+}
+
+/** 장면 머리말과 대사가 있는 완성 대본을 창작 요청과 구분한다. */
+export function looksLikeUserPlay(text: string): boolean {
+  let sceneHeads = 0
+  let dialogueLines = 0
+  const speakers = new Set<string>()
+  for (const line of text.split(/\r?\n/)) {
+    if (plainSceneHeading(line)) sceneHeads++
+    const speaker = screenplaySpeaker(line)
+    if (speaker) {
+      speakers.add(speaker)
+      dialogueLines++
+    }
+  }
+  return (sceneHeads >= 1 && dialogueLines >= 2) || speakers.size >= 4 || (sceneHeads >= 2 && text.trim().length >= 80)
+}
+
 /** 배경 설정과 장면 머리말에서 모델 없이 장소를 찾는다. */
 export function extractLocationsFromPlay(markdown: string): PlayLocationDraft[] {
   const sections = splitH2(markdown || '')
   const out: PlayLocationDraft[] = []
   const seen = new Set<string>()
 
-  const add = (rawName: string, description: string, lighting?: string) => {
-    const name = locationShortName(rawName) || rawName.trim()
+  const add = (rawName: string, description: string, lighting?: string, exactName = false) => {
+    const name = exactName ? rawName.trim() : locationShortName(rawName) || rawName.trim()
     const key = normLocationKey(name)
-    if (!name || key.length < 2 || seen.has(key)) return
+    if (!name || !key || seen.has(key)) return
     if (/^(?:场景\s*[一二三四五六七八九十百0-9]+|장면\s*\d+|scene\s+\d+)$/i.test(name)) return
     seen.add(key)
     const clean = (description || '').trim()
-    const desc = (clean && !containsSceneDramaText(clean) ? clean : `${name}。空间、建筑、地面与光线需依据剧本补充。`).replace(/\s+/g, ' ').trim()
+    const desc = (clean && !containsSceneDramaText(clean) ? clean : `${name}. 공간과 조명은 대본에 나온 정보를 참고해요.`).replace(/\s+/g, ' ').trim()
     const mainAnchor = guessLocationAnchor(name, desc)
     out.push({
       name,
@@ -561,11 +603,19 @@ export function extractLocationsFromPlay(markdown: string): PlayLocationDraft[] 
     for (const block of splitH3(bible.body)) add(block.name, block.body)
   }
 
+  const lines = (markdown || '').split(/\r?\n/)
+  const headings = lines.map(plainSceneHeading)
   for (const sec of sections.filter((s) => NUMBERED_SCENE.test(s.title))) {
     const heading = sec.body.match(SCENE_SLUG)
-    const loc = heading?.[1]?.trim()
-    const weather = heading?.[2]?.trim()
-    if (loc) add(loc, '', weather)
+    if (heading?.[1]) add(heading[1], '', heading[2])
+  }
+  const plainHeadings = headings.filter(heading => heading !== null)
+  for (const [index, heading] of plainHeadings.entries()) {
+    const next = plainHeadings[index + 1]
+    const hasSceneSlug = next?.hasSlug && !next.numbered
+    if (heading.name && (heading.hasSlug || (!bible && !hasSceneSlug))) {
+      add(heading.name, '', heading.lighting, true)
+    }
   }
 
   return out
@@ -708,7 +758,7 @@ export function extractSubjectsFromPlay(markdown: string): Array<{
     out.push({
       name,
       kind: 'person',
-      description: (description || `${name}. 외형과 의상은 대본을 참고해요.`).slice(0, 1200),
+      description: (description || `대본에 ${name}의 외형 묘사가 없어요.`).slice(0, 1200),
       role: roleText.slice(0, 200),
       stateVariants: stateText || '단일 상태',
       fromReference: false
@@ -733,6 +783,10 @@ export function extractSubjectsFromPlay(markdown: string): Array<{
     /\*\*([^*：:\n]{1,16})[：:]\*\*[ \t]*\n*[ \t]*[「“"『']/g
   )) {
     add(m[1])
+  }
+  for (const line of (markdown || '').split('\n')) {
+    const name = screenplaySpeaker(line)
+    if (name) add(name)
   }
   return out
 }
