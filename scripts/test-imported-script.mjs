@@ -24,13 +24,13 @@ test('사용자의 한국어 대본 편집 지시만 허가한다', () => {
   for (const request of ['이어 써 줘', '계속 써 줘', '대본 이어 쓰기', '대본을 이어서 작성해 주세요', 'continue writing']) {
     assert.equal(permittedScriptEdit(request), 'continue', request)
   }
-  for (const request of ['계속', '다시 쓰지 마', '대본을 고치지 말고 원문을 읽어 줘', '다시 써 주지 마', '계속 쓰지 말아 줘', '다시 써도 돼?', '스토리보드 나눠 줘\n대본 다시 써 줘', 'continue']) {
+  for (const request of ['계속', '다시 쓰지 마', '대본을 고치지 말고 원문을 읽어 줘', '다시 써 주지 마', '계속 쓰지 말아 줘', '다시 써도 돼?', '다시 써야 할까', '이어 써도 되는지 알려 줘', '대본 다시 써 줘\nS#1 실내 회의실 밤\n수아: 여기야.\n지우: 알겠어.', '스토리보드 나눠 줘\n대본 다시 써 줘', 'continue']) {
     assert.equal(permittedScriptEdit(request), null, request)
   }
 })
 
 test('한국어 스토리보드 분할과 인물·장소 추출 요청을 구분한다', () => {
-  for (const request of ['스토리보드 나눠 줘', '콘티 짜 줘', '분할해 줘', '인물·장소 뽑아 줘', '인물과 장소를 추출해 주세요', '스토리보드 다시 추출해 줘', '추출']) {
+  for (const request of ['스토리보드 나눠 줘', '콘티 짜 줘', '분할해 줘', '인물·장소 뽑아 줘', '인물과 장소를 추출해 주세요', '스토리보드 다시 추출해 줘', '다시 쓰지 말고 스토리보드 나눠 줘', '추출']) {
     assert.equal(requestsScriptExtraction(request), true, request)
   }
   for (const request of ['계속', '장면 이미지 다시 그려 줘', '대본 다시 써 줘', '스토리보드 나누지 마', '스토리보드 나눠 주지 마', '장소 추출하지 마']) {
