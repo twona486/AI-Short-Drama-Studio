@@ -1,0 +1,10 @@
+{
+  "canonicalCastNames": [
+    "여우 소녀",
+    "하루",
+    "나기"
+  ],
+  "failedBoundedRepairExcerpt": "es where the shot framing allows.\n\nCharacter B is ナギ, use identity Image 4 exclusively for Character B, screen right, the featured face in s",
+  "cause": "Registered Korean name was transliterated to Japanese; descriptions-only validation correctly rejected it.",
+  "fix": "Protect each occurrence before translation, require exact marker multiplicity, restore the canonical source name."
+}

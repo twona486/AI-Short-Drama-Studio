@@ -23,6 +23,7 @@ const { useSettingsStore } = await vite.ssrLoadModule('/src/stores/settings.ts')
 
 test('음악 요청은 길이와 가사 없는 연주 조건을 전달합니다', async (context) => {
   const fetch = context.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 1000, character_count: 100 })
     assert.equal(url, 'https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128')
     assert.equal(options.method, 'POST')
     assert.equal(options.headers['xi-api-key'], 'stub')
@@ -40,10 +41,10 @@ test('음악 요청은 길이와 가사 없는 연주 조건을 전달합니다'
   const result = await requestElevenLabs('stub', {
     kind: 'music', prompt: ' Sparse piano in D minor, 76 BPM. ', durationMs: 12500
   }, signal)
-  assert.deepEqual(result, { kind: 'music', audio: new Uint8Array([1, 2, 3]), credits: 172 })
+  assert.deepEqual(result, { kind: 'music', audio: new Uint8Array([1, 2, 3]), credits: 172, creditsBefore: 900, creditsAfter: 900 })
   const invalid = await requestElevenLabs('stub', { kind: 'music', prompt: 'Piano', durationMs: 2999 }, signal)
   assert.deepEqual(invalid, { kind: 'invalidRequest' })
-  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 3)
 })
 
 test('원문, 캐릭터 선택, 말투를 한국어 PCM 요청에 반영하고 립싱크에서 WAV를 읽습니다', async (context) => {

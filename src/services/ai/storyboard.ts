@@ -1,4 +1,7 @@
 import { baseAppearance } from '@/utils/baseAppearance'
+import { castContract, screenplayActions, missingActionIds, applyActionRepairs } from './scriptContract'
+import { isOfficialOpenAi, openAiChatPolicy } from './openAiChat'
+import { canonicalizeCastIdentity } from './castIdentity'
 import { DIALOGUE_LANGUAGES, dialogueLanguage, dialogueLanguagePrompt, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import type { VideoCutProfile } from './capabilities/video'
 import { SPLIT_RULES, coverageRules } from './storyboardSplitRules'
@@ -106,6 +109,9 @@ export interface StoryboardInput {
    * 배열 순서는 같은 대본을 buildShotWorkBatches로 나눈 결과와 일치해야 한다.
    */
   resumeBatchShots?: Array<Record<string, unknown>[] | undefined>
+  /** Received drafts still require action and dialogue validation before completion. */
+  resumeBatchDrafts?: Array<Record<string, unknown>[] | undefined>
+  onBatchDraft?: (index: number, shots: Record<string, unknown>[]) => void | Promise<void>
   /** 작업 그룹이 완료되거나 기존 결과를 재사용할 때 호출해 재개 지점을 기록한다. */
   onBatchDone?: (index: number, shots: Record<string, unknown>[], model?: string) => void
 }
@@ -679,7 +685,7 @@ async function repairStoryboardOnce(
       },
       {
         role: 'user',
-        content: `User source or script\n${input.content}\n\nTopic: ${input.topic || '(unspecified)'}\n\nIssues to fix (all required)\n- ${issues.join('\n- ')}\n\nJSON to repair\n${JSON.stringify(parsed)}`
+        content: `${castContract(parsed.subjects || [])}\n\nUser source or script\n${input.content}\n\nTopic: ${input.topic || '(unspecified)'}\n\nIssues to fix (all required)\n- ${issues.join('\n- ')}\n\nJSON to repair\n${JSON.stringify(parsed)}`
       }
     ],
     model,
@@ -1008,6 +1014,7 @@ function buildCoverageBatches(play: string, names: string[]): ShotWorkBatch[] {
 function coverageBatchMessages(input: StoryboardInput, profile: VideoCutProfile, batch: ShotWorkBatch,
   subjectNames: string[], sceneNames: string[], directives: string, estimate: number): LLMMessage[] {
   const ledger = batch.ledger || []
+  const actions = screenplayActions(batch.excerpt, subjectNames)
   const dialogue = ledger.length
     ? 'Use the existing IDs in the Dialogue ledger exactly as written. IDs are global across excerpts and may start above D1. Never renumber them. Assign each listed ID exactly once, in source order, in lines. For silent shots use []. Preserve only explicit unnumbered narration in voiceover. Before returning JSON, check every listed ID appears once and the labeled speaker matches the acting and mouth movement in that shot. Stage actions that occur before the first line as silent coverage or inside the shot where that speaker delivers the line. Never shift dialogue to a neighboring shot just to cover an action.'
     : 'Copy original dialogue or narration verbatim into voiceover, including any explicit speaker labels.'
@@ -1019,10 +1026,11 @@ You are the cutting editor for this excerpt. Preserve the screenplay's character
 ${coverageRules(profile)}
 Aim for about ${estimate} shots. Add the shots needed for the script.
 ${dialogue}
+Every source action in the Action ledger must be visibly completed, including silent actions after the last dialogue. Assign its exact ID in sourceActionIds to the shot(s) that depict it. IDs are local to this excerpt: copy them without renumbering. Before returning, check every listed action ID occurs in at least one shot. Do not label a mere starting pose as completion. Never replace an action with a smile or omit a return walk, handoff, run, or disappearance. Split multi-step actions into enough shots. Preserve their order relative to dialogue. Return sourceActionIds: [] for shots without a source action. Use exact source names instead of gendered pronouns in all generation directions.
 Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Specify each visible face’s emotion and readable facial expression in performanceDirection. Use the current lines, subtext and preceding action. Name the person and describe the eyes, mouth or tension at the opening and any change through the cut. Record whether a smile is absent, restrained or sad when relevant. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly in the still and timed beats. For every openingProps entry record only its opening state. Locate each story prop’s first on-screen appearance in the screenplay and do not move it earlier. Before that beat, record notIntroduced=true, visible=false, and an empty owner, even if the item is featured later in the excerpt. Use visible=false without notIntroduced for an already established prop that is off screen. Do not mention future props in the still or motion beats before the scripted introduction. Cross-check against the preceding action, especially who wears or holds each item. Give every named background participant a depth, gaze target and one small scene-appropriate action or reaction during the shot. Use a separate silent reaction shot when the script calls for a distinct emotional beat; avoid adding it just to fill time. Describe mouth movement and delivery without quoting spoken words in videoPrompt. For motionDirection, write one visible action as a single sentence with a clear direction or target and the final position or prop owner. Refer to participants by clothing and opening screen position without using names. Leave motionDirection empty when a shot has no physical action. Do not include speaking or unrelated reactions in this field. For a substantial change in character position or prop state, set largeMotionEndState to an English description of the final still, including the precise final positions. For a prop transfer, describe what is now visibly absent from the former owner or location and which person holds or wears the single prop at the end. Otherwise leave largeMotionEndState empty. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
-Return JSON only: {"shots":[{"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true,"notIntroduced":false}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","performanceDirection":"English directions by character: opening emotion and concrete facial expression; any change through the shot","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","motionDirection":"single physical action or empty","largeMotionEndState":"completed movement or prop state change as a still, or empty","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
+Return JSON only: {"shots":[{"sourceActionIds":${JSON.stringify(actions.length ? [actions[0].id] : [])},"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true,"notIntroduced":false}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","performanceDirection":"English directions by character: opening emotion and concrete facial expression; any change through the shot","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","motionDirection":"single physical action or empty","largeMotionEndState":"completed movement or prop state change as a still, or empty","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
     },
     {
       role: 'user',
@@ -1036,6 +1044,8 @@ Previous excerpt ending for continuity only: ${batch.previousHint || ''}
 Next excerpt opening for continuity only: ${batch.nextHint || ''}
 Dialogue ledger:
 ${ledger.map(line => `${line.id} ${line.speaker}: ${line.text}`).join('\n')}
+Action ledger (include each ID in sourceActionIds):
+${actions.map(action => `${action.id}: ${action.text}`).join('\n')}
 Script excerpt:
 ${batch.excerpt}`
     }
@@ -1127,15 +1137,22 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
       // 일부 호환 API가 동시 JSON 형식 요청에서 시간 초과될 수 있다.
       // 프롬프트는 JSON을 우선 요청하고 파서는 일반 텍스트도 받는다.
       jsonMode: false,
-      maxTokens: Math.max(3200, cut ? coverageEstimate * 1100 : limit * 1300),
+      maxTokens: Math.max(3200, isOfficialOpenAi(getLlmConfig().baseUrl) ? openAiChatPolicy(model).minOutputTokens : 0,
+        cut ? coverageEstimate * 1100 : limit * 1300),
       signal: input.signal,
       timeoutMs: retry ? FILM_SHOT_OUTLINE_TIMEOUT_MS : 90_000
     })
   try {
-    const response = await ask()
+    const draft = input.resumeBatchDrafts?.[batch.index]
+    const response = draft?.length ? { content: JSON.stringify({ shots: draft }), model } : await ask()
     const rows = parseBatch(response.content)
+    if (rows.length) {
+      input.resumeBatchDrafts ??= []
+      input.resumeBatchDrafts[batch.index] = rows
+      await input.onBatchDraft?.(batch.index, rows)
+    }
     const seenLines = new Set<string>()
-    const shots = rows.map((item: Record<string, unknown>): Record<string, unknown> => {
+    let shots = rows.map((item: Record<string, unknown>): Record<string, unknown> => {
       if (cut && batch.ledger?.length && Array.isArray(item.lines)) {
         const ids = item.lines
         const lines = batch.ledger.filter(line => ids.includes(line.id) && !seenLines.has(line.id))
@@ -1158,6 +1175,38 @@ ${batch.nextHint ? `\n다음 작업 묶음의 시작(끝 상태를 정하는 데
       }
     })
     if (!shots.length) throw new Error('모델 응답에 해석할 수 있는 스토리보드가 없습니다.')
+    if (cut) {
+      const actions = screenplayActions(batch.excerpt, subjectNames)
+      let missing = missingActionIds(shots, actions)
+      if (missing.length) {
+        // An omitted assignment is often a staging beat already depicted by a shot.
+        // Repair only affected motion fields once instead of regenerating every dialogue shot.
+        const repair = await callLLM({ model, temperature: 0,
+          maxTokens: Math.max(2000, missing.length * 700), signal: input.signal, timeoutMs: 180_000,
+          messages: [
+            { role: 'system', content: 'Restore the missing source actions in this storyboard without changing dialogue, shot order or identity. Match each missing action to the relevant existing shot and ensure every step is visibly completed in motionDirection and timed videoPrompt, retaining the shot’s other actions. Use exact source names, avoid gendered pronouns. Return JSON only: {"updates":[{"index":0,"sourceActionIds":["A1"],"motionDirection":"complete physical action","videoPrompt":"Beat 1 (0–3s): complete action"}]}. Each update must retain the existing shot duration. Only include genuinely matching shots; never assign an action that the shot cannot depict. For a missing distinct silent event, return an additions array of {"afterIndex":0,"shot":{...}} with a complete silent shot, sourceActionIds, duration, visualPrompt, motionDirection, videoPrompt, subjectNames and sceneName.' },
+            { role: 'user', content: JSON.stringify({ missingActions: actions.filter(action => missing.includes(action.id)), cast: directives,
+              shots: shots.map((shot, index) => ({ index, title: shot.title, duration: shot.duration, voiceover: shot.voiceover,
+                motionDirection: shot.motionDirection, videoPrompt: shot.videoPrompt, sourceActionIds: shot.sourceActionIds,
+                subjectNames: shot.subjectNames, propState: shot.propState })) }) }
+          ] })
+        const raw = parseJsonRobust(repair.content)
+        shots = applyActionRepairs(shots, actions, raw.updates)
+        if (Array.isArray(raw.additions)) {
+          for (const addition of [...raw.additions].sort((a, b) => b.afterIndex - a.afterIndex)) {
+            const shot = addition.shot
+            if (!Number.isInteger(addition.afterIndex) || addition.afterIndex < -1 || addition.afterIndex >= shots.length ||
+                !shot || typeof shot.motionDirection !== 'string' || !shot.motionDirection.trim() ||
+                typeof shot.visualPrompt !== 'string' || !shot.visualPrompt.trim() ||
+                typeof shot.videoPrompt !== 'string' || !shot.videoPrompt.trim() ||
+                !Array.isArray(shot.sourceActionIds) || shot.sourceActionIds.some((id: string) => !missing.includes(id))) continue
+            shots.splice(addition.afterIndex + 1, 0, { ...shot, voiceover: '', lines: [], audioMode: 'none' })
+          }
+        }
+        missing = missingActionIds(shots, actions)
+      }
+      if (missing.length) throw new Error(`대본 동작이 스토리보드에 배정되지 않았습니다: ${missing.join(', ')}. 추출을 다시 시도해 주세요.`)
+    }
     const weak = shots.flatMap((shot, index) => {
       const duration = Number(shot.duration) || 6
       const issue = directorTimelineIssue(String(shot.videoPrompt || ''), duration)
@@ -1833,6 +1882,8 @@ ${extractPlayForSceneStage(play)}`
     const slices = durationSlices(targetDurationSec, maxShotSec)
     const totalShotBudget = slices.length
     const coverage = input.cutProfile?.strategy === 'coverage'
+    const batchConcurrency = isOfficialOpenAi(getLlmConfig().baseUrl)
+      ? openAiChatPolicy(parallelModel).batchConcurrency : SHOT_BATCH_CONCURRENCY
     const wholePlay = !coverage && play.length <= SHORT_PLAY_MAX_CHARS && (!totalShotBudget || totalShotBudget <= SHORT_PLAY_MAX_SHOTS)
     const workBatches = coverage ? buildCoverageBatches(play, subjectNames) : wholePlay
       ? [{ index: 0, label: '전체 이야기', excerpt: play }]
@@ -1847,7 +1898,7 @@ ${extractPlayForSceneStage(play)}`
         ? `목표 길이 ${targetDurationSec}초, 샷당 최대 ${maxShotSec}초 → 작업 그룹 ${workBatches.length}개(${slices.join(' + ')}초)`
         : `${workBatches.length}개 그룹으로 나눴어요. 그룹당 최대 ${SHOTS_PER_BATCH}개 샷을 배정해 ${Math.min(SHOT_BATCH_CONCURRENCY, workBatches.length)}개 그룹을 동시에 처리해요…`
     )
-    const directives = extractPlayDirectives(play)
+    const directives = [extractPlayDirectives(play), castContract(Array.isArray(subjectPart.raw?.subjects) ? subjectPart.raw.subjects : [])].filter(Boolean).join('\n')
     const batchShots: Array<Record<string, unknown>[] | undefined> = new Array(workBatches.length)
     const batchModels: Array<string | undefined> = new Array(workBatches.length)
     // 길이를 배정한 경우 그룹당 샷 하나를 만들고 해당 그룹의 길이를 사용한다.
@@ -1901,7 +1952,7 @@ ${extractPlayForSceneStage(play)}`
 
     await mapLimit(
       workBatches,
-      SHOT_BATCH_CONCURRENCY,
+      batchConcurrency,
       async (batch, index) => {
         // 재시도에서는 이전에 완료한 작업 그룹 결과를 재사용해 토큰을 절약한다.
         const resumed = input.resumeBatchShots?.[index]
@@ -2063,6 +2114,14 @@ ${extractPlayForSceneStage(play)}`
       }
     }
     parsed.dialogueNotice = await restoreExtractedDialogue(parsed, input, parallelModel)
+    if (coverage) {
+      try { parsed.shots = await canonicalizeCastIdentity(parsed.shots, parsed.subjects || [], parallelModel, input.signal) }
+      catch (error) {
+        if (input.signal?.aborted) throw error
+        parsed.shots = parsed.shots.map(shot => ({ ...shot, status: 'needs-review' as const }))
+        onProgress?.('캐릭터 이름의 일치를 확인하지 못했습니다. 원문 이름과 생성 지시문을 확인해 주세요.')
+      }
+    }
     if (coverage) parsed.shots = varyCoverageFraming(parsed.shots)
     const warnings = storyboardQualityIssues(parsed, input)
     if (warnings.length) {
@@ -2504,7 +2563,7 @@ async function restoreExtractedDialogue(result: StoryboardResult, input: Storybo
         const reply = await callLLM({
           model, temperature: 0.1, maxTokens: Math.max(1800, missing.length * 550), signal: input.signal,
           messages: [
-            { role: 'system', content: `Create one insertable shot per missing source dialogue ID. Preserve the adjacent shots. Use one camera setup, appropriate duration, and a timed English motion prompt. Return JSON only: {"shots":[{"line":"${missing[0]}","title":"short title","shotSize":"CU","visualPrompt":"English still","videoPrompt":"English timed action","duration":5,"sceneName":"existing location","audioMode":"h3-dialogue|h3-voiceover|tts"}]}. Do not write dialogue text. ${input.allowedShotDurations?.join(', ') || ''}` },
+            { role: 'system', content: `Create one insertable shot per missing source dialogue ID. Preserve the adjacent shots. ${castContract(result.subjects || [])} Keep the source speaker in focus; describe the speaker’s actual identity and gender, and repeat the exact source name instead of pronouns. Do not change the physical actions before or after the line. Use one camera setup, appropriate duration, and a timed English motion prompt. Return JSON only: {"shots":[{"line":"${missing[0]}","title":"short title","shotSize":"CU","visualPrompt":"English still using exact source names","videoPrompt":"English timed action using exact source names","duration":5,"sceneName":"existing location","audioMode":"h3-dialogue|h3-voiceover|tts"}]}. Do not write dialogue text. ${input.allowedShotDurations?.join(', ') || ''}` },
             { role: 'user', content: JSON.stringify(gaps.map(({ index, lines }) => ({
               lines,
               before: result.shots[index - 1]?.title,
@@ -3115,7 +3174,7 @@ export function normalizeStoryboard(
   const durations = options.allowedShotDurations
   const cut = options.cutProfile
   const boundedShots = cut?.strategy === 'coverage'
-    ? shots.flatMap(shot => splitShotByCoverage(shot, cut, options.dialogueLanguage))
+    ? shots.flatMap(shot => splitShotByCoverage(shot, cut, options.dialogueLanguage, subjects))
     : durations?.length ? shots.flatMap(shot => splitStoryboardDuration(shot, durations)) : shots
   const reviewedShots = cut?.strategy === 'coverage' ? boundedShots.map(shot => {
     const plan = resolveOpeningRoles(shot, subjects)

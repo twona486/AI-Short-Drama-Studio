@@ -199,7 +199,9 @@ export async function requestLtxDesktop(request: LtxDesktopRequest, signal?: Abo
       }
       const audio = op.kind === 'submitAudio' ? await upload(op.audio, 'audio/wav', 'dialogue.wav', 'audio') : undefined
       const startFrame = op.first ? await uploadFrame(op.first) : undefined
-      const params = { model: op.model, prompt: op.prompt, aspectRatio: op.aspect, resolution: op.resolution, fps: 24 }
+      const params = { model: op.model, prompt: op.prompt, aspectRatio: op.aspect, resolution: op.resolution, fps: 24,
+        ...(op.cameraMotion === 'static' ? { cameraMotion: 'static' } : {}),
+        ...(op.promptProvenance === 'enhanced' ? { promptProvenance: 'enhanced' } : {}) }
       const job = op.kind === 'submitAudio'
         ? await json('/api/generations/audio-to-video', {
           contract_version: 1, params, inputs: { audio, startFrame }

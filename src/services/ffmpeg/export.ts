@@ -19,6 +19,7 @@ import { cropPosition } from '@/utils/cinemaCrop'
 import { probeMedia } from './probe'
 import { confirmAction } from '@/utils/confirmAction'
 import { musicMixFilter, type ExportMusicClip } from './musicMix'
+import { speechOnTimeline, type SpeechInterval } from './speechActivity'
 import { measureMusicGain } from './musicLoudness'
 import type { CaptionStyle, TimelineClip, TransitionType } from '@/types'
 
@@ -31,6 +32,8 @@ export interface ExportInput {
   fps: number
   captionStyle: CaptionStyle
   fillVideoFrame?: boolean
+  preserveFrameIds?: Set<string>
+  speechByClip?: Map<string, SpeechInterval[]>
   burnCaptions?: boolean
   captionCues?: Array<SubtitleCue & { style?: Partial<CaptionStyle> }>
   captionBg?: boolean
@@ -168,7 +171,8 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         ? Math.max(0, Math.min(2, clip.volume ?? input.originalVolume ?? 0.55))
         : 0
       const fillFrame = input.fillVideoFrame && media.kind === 'video'
-      const videoFilter = buildVideoFilter(width, height, input.fps, speed, fillFrame, clip.cinemaCropY)
+      const preserveFrame = input.preserveFrameIds?.has(clip.id) ?? false
+      const videoFilter = buildVideoFilter(width, height, input.fps, speed, fillFrame, clip.cinemaCropY, preserveFrame)
 
       input.onProgress?.(
         keepAmbient
@@ -196,7 +200,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         finishing.onProgress(Math.round(finishedVideos / videos.length * 100))
         await finishClip(ffmpeg, {
           input: inName, normalizedAudio: outName, output: finished, sourceIn, duration, speed,
-          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1, fillFrame, clip.cinemaCropY)
+          fps: input.fps, width, height, videoFilter: buildVideoFilter(width, height, input.fps, 1, fillFrame, clip.cinemaCropY, preserveFrame)
         }, {
           signal: finishing.signal,
           onProgress: (percent) => finishing.onProgress(Math.round((finishedVideos + percent / 100) / videos.length * 100))
@@ -213,6 +217,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
       }
 
       const voBlob = input.voiceoverAudioMap?.get(clip.id) || input.voiceoverAudioMap?.get(clip.shotId)
+      let audibleVoiceMixed = false
       if (voBlob && voBlob.size > 200) {
         input.onProgress?.(t('ffmpegExport.addNarration', { current: i + 1, total: enabled.length }))
         const mixedName = `clip_${i}_vo.mp4`
@@ -236,6 +241,7 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
             /* ignore */
           }
           outName = mixedName
+          audibleVoiceMixed = voiceVolume > 0
           log(`[${i}] ✓ Mixed narration${keepAmbient ? ' (with ambient audio)' : ''}`)
         } catch (e) {
           signal?.throwIfAborted()
@@ -271,10 +277,8 @@ export async function exportVideo(input: ExportInput): Promise<Blob> {
         }
       }
 
-      if (input.voiceoverAudioMap?.has(clip.id) || (keepAmbient && input.voiceoverMap.get(clip.shotId)?.trim())) {
-        const previous = speech.at(-1)
-        if (previous && previous.end === cursor) previous.end += duration
-        else speech.push({ start: cursor, end: cursor + duration })
+      if (voBlob ? audibleVoiceMixed : keepAmbient && ambientVol > 0) {
+        speech.push(...speechOnTimeline(input.speechByClip?.get(clip.id) ?? [], cursor, 0, 1, duration))
       }
       cursor += duration
     }
@@ -889,9 +893,13 @@ export function buildVideoFilter(
   fps: number,
   speed: number,
   fillFrame = false,
-  cropY?: number
+  cropY?: number,
+  preserveFrame = false
 ): string {
   const speedFilter = speed === 1 ? '' : `setpts=${(1 / speed).toFixed(4)}*PTS,`
+  if (fillFrame && preserveFrame) {
+    return `${speedFilter}split[bg][fg];[bg]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},boxblur=20:2[blur];[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[subject];[blur][subject]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=${fps},format=yuv420p`
+  }
   const resize = fillFrame ? 'increase' : 'decrease'
   const frame = fillFrame
     ? `crop=${width}:${height}:(iw-ow)/2:(ih-oh)*${cropPosition(cropY).toFixed(6)}`

@@ -48,6 +48,24 @@ test('네이티브 FFmpeg는 고정된 21:9 크롭 식을 적용합니다', () =
   assert.throws(() => nativeArgs(['-i', 'clip_0_in.mp4', '-vf', crop.replace('0.250000', 't'), 'clip_0.mp4']), /Unsupported export option/)
 })
 
+test('실제 내보내기의 인물 보존 필터가 메인 프로세스 검사도 통과합니다', async () => {
+  const vite = await createServer({
+    configFile: false, envDir: false,
+    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+    server: { middlewareMode: true, ws: false }
+  })
+  try {
+    const { buildVideoFilter } = await vite.ssrLoadModule('/src/services/ffmpeg/export.ts')
+    for (const speed of [1, 2, 0.5]) {
+      const graph = buildVideoFilter(1920, 822, 30, speed, true, undefined, true)
+      const command = value => ['-i', 'clip_0_in.mp4', '-vf', value, 'clip_0.mp4']
+      assert.ok(nativeArgs(command(graph)).includes(graph))
+      assert.throws(() => nativeArgs(command(graph.replace('boxblur=20:2', 'movie=clip_1.mp4'))), /Unsupported/)
+      assert.throws(() => nativeArgs(command(graph.replace('crop=1920:822', 'crop=1918:822'))), /Unsupported/)
+    }
+  } finally { await vite.close() }
+})
+
 test('배경음 두 곡의 페이드와 덕킹을 합성하고 구간 사이를 비워 둡니다', async () => {
   const vite = await createServer({
     configFile: false, envDir: false,

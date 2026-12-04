@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { loadMusicClips } from '@/services/ffmpeg/musicMix'
+import { exportSpeech } from '@/services/ffmpeg/exportSpeech'
 import { t as translate } from '@/i18n'
 
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -210,6 +211,9 @@ async function doExport() {
       toast.warn(translate('export.missingVoice', { p0: missingVo }))
     }
 
+    const speech = music.some(clip => clip.duck)
+      ? await exportSpeech(project.current!, workingTimeline, voiceoverAudioMap, sourceAudioMap, controller.signal) : undefined
+    for (const shot of speech?.missing ?? []) toast.warn(translate('musicTrack.speechTimingMissing', { shot }))
     const { width, height } = exportSize.value
     const exportTimeline = isSpeech.value
       ? workingTimeline.map((clip) => ({
@@ -234,6 +238,7 @@ async function doExport() {
       captionHighlightColor: project.current.settings.captionHighlightColor,
       captionHighlightScale: project.current.settings.captionHighlightScale,
       music,
+      speechByClip: speech?.speechByClip,
       bgm: bgmBlob,
       bgmVolume: project.current.settings.bgmVolume,
       bgmStartTime: project.current.bgmClip?.startTime,

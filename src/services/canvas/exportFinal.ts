@@ -1,4 +1,5 @@
 import { loadMusicClips } from '@/services/ffmpeg/musicMix'
+import { exportSpeech } from '@/services/ffmpeg/exportSpeech'
 /**
  * 캔버스에서 최종 영상을 합성한다.
  */
@@ -11,7 +12,7 @@ import { canBuildExport, resolveExportCaptionCues, clipAudioSelection, ensureTim
 import type { AspectRatio } from '@/types'
 import { inspectCinemaCrop } from '@/services/ffmpeg/cinemaCrop'
 import { playableMediaBlob } from '@/services/ffmpeg/probe'
-import { cinemaCropRisk, cropPosition } from '@/utils/cinemaCrop'
+import { cinemaCropRisk, cropPosition, preserveCinemaFrame } from '@/utils/cinemaCrop'
 import { finalExportSize } from '@/utils/exportSize'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
@@ -118,12 +119,15 @@ export async function generateFinalCut(
   }
 
   const aspect = options?.aspect ?? p.settings.aspectRatio
+  const speech = music.some(clip => clip.duck) ? await exportSpeech(p, working, voiceoverAudioMap, sourceAudioMap, signal) : undefined
+  for (const shot of speech?.missing ?? []) useToastStore().warn(translate('musicTrack.speechTimingMissing', { shot }))
   const { width, height } = finalExportSize(aspect, options?.scale)
   let exportTimeline = isSpeech
     ? working.map((clip) => ({ ...clip, transitionIn: 'none' as const, transitionDuration: 0 }))
     : working
 
   const cropWarnings: string[] = []
+  const preserveFrameIds = new Set<string>()
   if (aspect === '21:9') {
     const adjusted: typeof exportTimeline = []
     for (const [index, clip] of exportTimeline.entries()) {
@@ -142,7 +146,9 @@ export async function generateFinalCut(
       try {
         const result = await inspectCinemaCrop(url, clip, shot, ratio, signal)
         const position = cropPosition(clip.cinemaCropY, result.position)
-        if (cinemaCropRisk(result, position)) cropWarnings.push(`${index + 1}. ${shot?.title || clip.label || ''}`.trim())
+        const risk = cinemaCropRisk(result, position)
+        if (preserveCinemaFrame(shot, risk) && (clip.cinemaCropY === undefined || risk)) preserveFrameIds.add(clip.id)
+        if (risk) cropWarnings.push(`${index + 1}. ${shot?.title || clip.label || ''}`.trim())
         adjusted.push({ ...clip, cinemaCropY: position })
       } finally {
         URL.revokeObjectURL(url)
@@ -161,6 +167,8 @@ export async function generateFinalCut(
     fps: p.settings.fps,
     captionStyle: p.settings.captionStyle,
     fillVideoFrame: aspect === '21:9',
+    preserveFrameIds,
+    speechByClip: speech?.speechByClip,
     burnCaptions: p.settings.burnCaptions !== false,
     captionCues,
     captionBg: p.settings.captionBg,

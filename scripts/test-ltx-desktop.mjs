@@ -320,7 +320,8 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
       submitted.push(body)
       const { params, inputs } = body
       if (body.contract_version !== 1 || Object.keys(body).sort().join() !== 'contract_version,inputs,params' ||
-          Object.keys(params).sort().join() !== 'aspectRatio,fps,model,prompt,resolution' ||
+          Object.keys(params).sort().join() !== 'aspectRatio,cameraMotion,fps,model,prompt,promptProvenance,resolution' ||
+          params.cameraMotion !== 'static' || params.promptProvenance !== 'enhanced' ||
           params.model !== 'ltx-2.5-fast' || params.fps !== 24 || params.aspectRatio !== '16:9' || params.resolution !== '540p' ||
           Object.keys(inputs).sort().join() !== 'audio,startFrame' || inputs.audio.assetId !== 'audio' ||
           inputs.startFrame?.assetId !== 'image') {
@@ -472,7 +473,7 @@ test('한국어 립싱크의 단일 화자, WAV, Remote 계약, 재조회, 후�
   assert.equal(submitted[0].params.prompt, [
     "The speaker named Minji (Short hair and a blue jacket) speaks naturally in sync with the input audio. Keep the mouth clearly visible in one continuous take.",
     "Keep the gaze established by the opening frame.",
-    "Keep the camera nearly still, with only subtle natural drift.",
+    "Lock the camera position, lens and framing for the entire take, including the ending. Preserve the opening headroom and all visible hands and feet. Do not push in, zoom, reframe or move closer to a face.",
     "In 5 seconds, show only this action: The featured character blinks once and holds their gaze. Toward the end, their shoulders relax slightly.",
     "Keep the mouth at rest during silence.",
     "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame."

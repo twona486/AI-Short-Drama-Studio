@@ -93,7 +93,8 @@ export interface Shot {
   audioMode?: ShotAudioMode
   /** 생성 작업과 영상 에셋에 각각 연결된 립싱크 WAV 길이(초). */
   lipSyncFrame?: { assetId: ID; prompt: string; aspect: AspectRatio }
-  lipSyncTask?: { id: string; duration: number; playbackDuration?: number; speechStart?: number }
+  lipSyncTask?: { id: string; duration: number; playbackDuration?: number; speechStart?: number; speechActivity?: { start: number; end: number }[] }
+  lipSyncSpeechActivity?: Record<ID, { start: number; end: number }[]>
   lipSyncVideos?: Record<ID, number>
   lipSyncSpeechStarts?: Record<ID, number>
   lipSyncVideoPlayback?: Record<ID, number>
@@ -316,6 +317,7 @@ export interface Script {
    * playKey가 같은 대본이면 이전 묶음을 재사용한다.
    */
   shotBatches?: {
+    drafts?: Record<string, Record<string, unknown>[]>
     playKey: string
     batches: Record<string, Array<Record<string, unknown>>>
   }

@@ -13,7 +13,7 @@ import { t as translate } from '@/i18n'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore, useAssetsStore, useSettingsStore, useToastStore } from '@/stores'
-import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill, usesLtxMotionFrames, reviewedLtxMotionFrames } from '@/utils/videoStill'
+import { needsShotFrames, shotUsesFrames, stillModeForShot, shotMissingStill, usesLtxMotionFrames, reviewedLtxMotionFrames, ltxMotionFramesLimitedByLipSync } from '@/utils/videoStill'
 import { applyShotVideoModel } from '@/services/canvas/videoModel'
 import { generateShotVideo, generateShotFramePair, isFl2vaChainActive, rewriteShotPerformance, optimizeShotVideoPrompt } from '@/services/canvas/runner'
 import { mapPool, VIDEO_GEN_CONCURRENCY } from '@/services/canvas/jobs'
@@ -558,6 +558,7 @@ async function next() {
         </div>
 
         <div v-if="!isDigitalHuman" class="h3-mode-block">
+          <p v-if="usesLtxShotVideo(shot) && ltxMotionFramesLimitedByLipSync(shot)">{{ $t('ltx.motionLipSyncLimit') }}</p>
           <H3GenModeSelect v-if="!usesLtxShotVideo(shot)" :model-value="shotH3Mode(shot)" @update:model-value="setShotH3Mode(shot, $event)" />
           <label v-if="motionFrameEditing(shot)">
             <input

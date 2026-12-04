@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -154,7 +153,7 @@ test('새 설치의 대본·비전과 추천 모델은 OpenAI를 사용해요', 
     assert.equal(config.model, 'gpt-5.4-mini')
     assert.equal(config.apiKey, '')
     assert.deepEqual(config.models, ['gpt-5.4-mini'])
-    assert.deepEqual(suggestedPresetModels(openAi, config.models), ['gpt-5.4'])
+    assert.deepEqual(suggestedPresetModels(openAi, config.models), ['gpt-5.4', 'gpt-6-luna', 'gpt-6.1-terra'])
     assert.ok(manual.length > 1)
     for (const preset of manual.filter((item) => item.id !== 'custom')) {
       assert.deepEqual(suggestedPresetModels(preset, []), [])
@@ -210,7 +209,7 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
   const settings = loadSettings(context)
   settings.patchLlm({ apiKey: 'test-openai' })
   const prompts = []
-  let shotPromptHash
+  let shotRequest
   const shot = {
     title: '벽시계 아래', subjectNames: ['지우'], sceneName: '역 대합실',
     visualPrompt: 'Early light slants over pale floor tiles.', duration: 6,
@@ -222,7 +221,7 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
     const { messages } = JSON.parse(init.body)
     const system = messages.find(({ role }) => role === 'system').content
     prompts.push(system)
-    if (system.includes("You are the film storyboard team")) shotPromptHash = createHash("sha256").update(JSON.stringify(messages)).digest("hex")
+    if (system.includes("You are the film storyboard team")) shotRequest = messages
     const answer = system.includes('Extract only physical filming locations')
       ? { h3Aesthetic: 'Layered transparent washes and a soft gray palette.', scenes: [{ name: '역 대합실', description: '천장이 높고 회색 타일 바닥이 펼쳐진 공간이에요.', mainAnchor: '벽시계', lighting: '새벽빛' }] }
       : system.includes('소품만 추출')
@@ -257,7 +256,8 @@ test('저장된 스타일 표시명으로 캐릭터·장면·스토리보드를 
     existingScenes: scenes
   })).result.shots
   assert.ok(prompts.some((prompt) => prompt.includes('allows at most 15 seconds per shot') && prompt.includes('13, 14, 15')))
-  assert.equal(shotPromptHash, "51cd19a49a0a68f2fcfc852d0b9accccee00c33189a7187fe10e973f2a5eb432")
+  assert.match(shotRequest.map(message => message.content).join('\n'), /Identity contract:.*exact source names/)
+  assert.match(shotRequest.map(message => message.content).join('\n'), /지우/)
   assert.equal(shots.length, 1)
   assert.equal(shots[0].videoPrompt, shot.videoPrompt + "\nCast: 지우. Match stable appearance to each reference. Include only this cast.")
   assert.equal(shots[0].title, '벽시계 아래')

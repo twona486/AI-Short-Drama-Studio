@@ -39,7 +39,11 @@ const total = computed(() => summarizeGenerationCosts(entries.value))
             <td>{{ new Date(entry.timestamp).toLocaleString($i18n.locale) }}</td>
             <td>{{ entry.shotNumber ? $t('generationCost.shot', { number: entry.shotNumber }) : $t('generationCost.shared') }}</td>
             <td>{{ [entry.service, entry.model].filter(Boolean).join(' · ') }}</td>
-            <td>{{ isLocalGeneration(entry) ? $t('generationCost.local') : entry.usd === null ? $t('generationCost.unavailable') : formatGenerationUsd(entry.usd, 4) }}</td>
+            <td>{{ isLocalGeneration(entry) ? $t('generationCost.local') : entry.usd === null ? $t('generationCost.unavailable') : formatGenerationUsd(entry.usd, 4) }}
+              <small v-if="entry.inputUsd !== undefined"><br>{{ $t('generationCost.inputAmount', { amount: entry.inputUsd === null ? $t('generationCost.unavailable') : formatGenerationUsd(entry.inputUsd, 4) }) }}</small>
+              <small v-if="entry.service === 'ElevenLabs'"><br>{{ $t('generationCost.reportedCredits', { credits: entry.credits ?? $t('generationCost.unverified') }) }}
+                <br>{{ $t('generationCost.creditBalance', { before: entry.creditsBefore ?? $t('generationCost.unverified'), after: entry.creditsAfter ?? $t('generationCost.unverified') }) }}</small>
+            </td>
           </tr>
         </tbody>
       </table>

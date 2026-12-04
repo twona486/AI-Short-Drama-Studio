@@ -1,0 +1,8 @@
+{
+  "shot1": "Restore Korean prop name and original ambience to exercise translation",
+  "shot14": "Same nod action with a speech clause to exercise clause removal",
+  "shot5": "Head-and-shoulders opening with visible margins",
+  "shot20": "Existing full-body action; new safety instructions apply to both frames",
+  "seed": "not fixed; stochastic before/after, no single-variable causal claim",
+  "timeline": "Verification cut uses shot5,14,1,20 in that order, 5 seconds each. Shot5 uses the whole generated source instead of its normal 3.2s playback, so ending drift is not hidden. Six-second music starts at0."
+}

@@ -1,4 +1,5 @@
 import { captureGenerationCost, estimateImage } from "./generationCosts"
+import { priceOpenAiImageUsage, type GenerationEstimate } from './generationPricing'
 import type { MediaGeneration } from '@/types/asset'
 import { prepareMediaPrompt } from './mediaPrompt'
 import { t, uiPunctuation } from '@/i18n'
@@ -58,6 +59,7 @@ export interface ImageGenInput {
 }
 
 export interface ImageGenOutput {
+  cost?: GenerationEstimate
   blob: Blob
   mimeType: string
   prompt: string
@@ -425,7 +427,7 @@ async function realOpenAiImage(input: ImageGenInput, cfg: ReturnType<typeof imag
     throw new Error(t('aiError.imageRequestFailed', { status: response.status, detail }).trim())
   }
   const data = await response.json().catch(() => null)
-  return { ...parseOpenAiImage(data), prompt: input.prompt, generation: { prompt } }
+  return { ...parseOpenAiImage(data), prompt: input.prompt, generation: { prompt }, cost: priceOpenAiImageUsage(model, data?.usage) }
 }
 
 /** GPT Image 이외의 OpenAI 호환 텍스트→이미지 경로 */
@@ -602,7 +604,7 @@ export async function generateImage(
   const config = imageConfig(input.model)
   const record = captureGenerationCost(estimateImage(input), input.shotId)
   const result = await requestImage(input, config, onProgress)
-  if (getAIMode() === 'real') await record()
+  if (getAIMode() === 'real') await record(result.cost)
   return {
     ...result,
     generation: {

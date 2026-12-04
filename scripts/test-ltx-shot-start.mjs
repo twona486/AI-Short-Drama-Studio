@@ -27,7 +27,7 @@ const { code } = await transform(
       requireSingleFrames, translate, aspectToSize, canvasVideoResolutionForShot, shotVideoAudio, generateVideo,
       setActiveProjectDir, nearestVideoDuration, videoDurationCapability, ltxShotSpeechTooFast,
       ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
-      subjectsForShot, ltxLipSyncSpeaker, ltxLipSyncPrompt, generateSpeech, joinLipSyncWavs,
+      subjectsForShot, ltxLipSyncSpeaker, ltxLipSyncPrompt, generateSpeech, joinLipSyncWavs, speechActivityFromWav,
       ltxDesktopAudioMax, ltxDesktopAudioResolution, ltxLipSyncFramePrompt, sceneForShot,
       usesLtxMotionFrames, reviewedLtxMotionFrames } = deps
     ${source.slice(start, end).replace('export async function generateShotVideo', 'async function generateShotVideo')}
@@ -131,6 +131,7 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
     },
     generateSpeech: async () => ({ blob: new Blob(['speech']) }),
     joinLipSyncWavs: ([wav]) => ({ wav, duration: 2, uploadDuration: 50 / 24 }),
+    speechActivityFromWav: () => [],
     ltxDesktopAudioMax: () => 20,
     ltxDesktopAudioResolution: (value) => value,
     ltxLipSyncFramePrompt: (subject, scene) => `Close-up of ${subject} at the ${scene}`,

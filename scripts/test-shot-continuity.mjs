@@ -26,7 +26,7 @@ test("저장된 분할 샷에서 해당 구간의 동작만 LTX로 보냅니다"
       "Match stable appearance to each reference."
     ].join("\n")
   })
-  assert.match(prompt, /nearly still, with only subtle natural drift/)
+  assert.match(prompt, /Lock the camera position/)
   assert.match(prompt, /In 5 seconds/)
   assert.match(prompt, /Nagi takes one bite/)
   assert.match(prompt, /props in their opening state/)
@@ -51,7 +51,7 @@ test("LTX 일반 영상은 구도 문장 대신 감정과 대사에 맞는 미�
     videoPrompt: "Beat 1 (0–5s): Close-up holds on Haru. Beat 2 (5–8s): Pan toward Nagi."
   }
   assert.equal(ltxShotPrompt(shot, undefined, 5), [
-    "Use one very slow, subtle push-in, with barely any change in framing.",
+    "Lock the camera position, lens and framing for the entire take, including the ending. Preserve the opening headroom and all visible hands and feet. Do not push in, zoom, reframe or move closer to a face.",
     "In 5 seconds, show only this action: The featured character takes one small, visible breath. Toward the end, they briefly lower their gaze, then return it to its opening target.",
     "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame.",
     "Keep prop ownership as in the opening frame. Any worn accessory stays on the same person and body position seen in the opening frame.",
@@ -60,9 +60,9 @@ test("LTX 일반 영상은 구도 문장 대신 감정과 대사에 맞는 미�
   ].join(" "))
   assert.doesNotMatch(ltxShotPrompt(shot, undefined, 3), /Toward the end/)
   assert.match(ltxShotPrompt({ ...shot, performanceDirection: "", voiceover: "Haru: Are you coming?", cameraMovement: "push" }),
-    /nearly still.*lifts their brows slightly/)
+    /Lock the camera.*lifts their brows slightly/)
   assert.match(ltxShotPrompt({ ...shot, performanceDirection: "", voiceover: "Haru: さよなら。" }),
-    /nearly still.*one small, visible breath/)
+    /Lock the camera.*one small, visible breath/)
 })
 
 test("와이드 대사 샷과 립싱크는 배우와 소품의 큰 동작을 유지합니다", () => {
@@ -73,7 +73,7 @@ test("와이드 대사 샷과 립싱크는 배우와 소품의 큰 동작을 유
     videoPrompt: "Beat 1 (0–8s): Nagi takes the fox mask from Haru."
   }
   const motion = [
-    "Keep the camera nearly still, with only subtle natural drift.",
+    "Lock the camera position, lens and framing for the entire take, including the ending. Preserve the opening headroom and all visible hands and feet. Do not push in, zoom, reframe or move closer to a face.",
     `In 8 seconds, show only this action: ${shot.motionDirection} People uninvolved in the action stay at their opening positions and react subtly.`,
     "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame.",
     "Keep all props in their opening state except for changes specified in the action or prop continuity."
@@ -171,14 +171,14 @@ test("LTX의 푸시인과 립싱크가 대화 시선을 유지하고 소품 전�
     videoPrompt: "Beat 1 (0–5s): Nagi takes the mask from Haru."
   }
   const prompt = ltxShotPrompt(shot)
-  assert.match(prompt, /one very slow, subtle push-in/)
+  assert.match(prompt, /Do not push in, zoom/)
   assert.match(prompt, /show only this action: Nagi takes the mask/)
   assert.match(prompt, /Haru holds the mask until Nagi takes it/)
   assert.doesNotMatch(prompt, /Any worn accessory stays/)
   const lipSync = ltxLipSyncPrompt("Nagi", false, shot)
   assert.match(lipSync, /eyes away from the lens/)
   assert.match(lipSync, /Nagi looks at Haru/)
-  assert.match(lipSync, /push-in/)
+  assert.match(lipSync, /Do not push in/)
 })
 
 test("시작 소품 상태가 있으면 인물 참조의 소품 설명을 시작 지시에서 빼 줍니다", () => {
@@ -310,5 +310,5 @@ test("LTX 끝 프레임 편집은 원래 위치의 이동 소품을 제거하도
   const prompt = ltxMotionEndFramePrompt(shot, project)
   assert.match(prompt, /screen left is bare-faced.*girl at screen right holds the only mask/)
   assert.match(prompt, /erase it from its opening location first.*ending location exactly once/)
-  assert.doesNotMatch(prompt, /opening ownership|headroom/)
+  assert.doesNotMatch(prompt, /opening ownership/)
 })

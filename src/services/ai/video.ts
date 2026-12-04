@@ -1463,7 +1463,9 @@ async function realLtxDesktopVideo(
       throwIfAborted(input.signal)
       onProgress?.(translate('ltxDesktop.submitting'))
       const aspect = input.aspectRatio || (input.height > input.width ? '9:16' : '16:9')
-      const fields = { first, model, prompt, resolution, aspect }
+      const fields = { first, model, prompt, resolution, aspect,
+        promptProvenance: 'enhanced' as const,
+        ...(input.cameraMovement === 'static' ? { cameraMotion: 'static' as const } : {}) }
       const reply = await request(input.lipSyncWav
         ? { ...fields, kind: 'submitAudio', audio: input.lipSyncWav }
         : { ...fields, kind: 'submit', last, duration }, input.signal)

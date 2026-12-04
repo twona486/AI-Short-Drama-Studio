@@ -152,13 +152,15 @@ interface CoverageShot {
   propFocus?: string
   motionDirection?: string
   largeMotionEndState?: string
+  openingRoles?: Shot['openingRoles']
 }
 
-export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: VideoCutProfile, language: DialogueLanguage = 'ko'): T[] {
+export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: VideoCutProfile, language: DialogueLanguage = 'ko', subjects?: { id: string; name: string }[]): T[] {
   const speech = speechSeconds(shot.voiceover, language)
   const wanted = Math.max(shot.duration, speech ? speech + 0.8 : 0)
+  const turns = coverageTurns(shot.voiceover, profile.max, language)
   const durationFor = (seconds: number) => profile.durations.find(value => value >= seconds) ?? profile.max
-  if (wanted <= profile.max) {
+  if (wanted <= profile.max && turns.length <= 1) {
     const duration = durationFor(wanted)
     if (duration === shot.duration) return [shot]
     const videoPrompt = shot.videoPrompt && retimeCoverageBeats(shot.videoPrompt, 0, shot.duration, duration, '',
@@ -166,7 +168,6 @@ export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: Vi
     return [{ ...shot, duration, videoPrompt }]
   }
 
-  const turns = coverageTurns(shot.voiceover, profile.max, language)
   const count = Math.max(turns.length, Math.ceil(wanted / profile.max))
   const title = shot.title.replace(/\s*\(\d+\/\d+\)$/, '')
   const prop = shot.propFocus && !/^(?:none|없음|无)$/i.test(shot.propFocus.trim()) ? shot.propFocus.trim() : ''
@@ -182,6 +183,12 @@ export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: Vi
     const turn = turns[index]
     const voiceover = turn?.lines.join('\n') || ''
     const speaker = turn?.speaker
+    const focusId = subjects?.find(subject => subject.name === speaker)?.id
+    const oldRoles = shot.openingRoles
+    const openingRoles = focusId && !oldRoles?.reaction ? {
+      ...oldRoles, focusId,
+      foregroundId: oldRoles?.foregroundId === focusId ? oldRoles.focusId : oldRoles?.foregroundId
+    } : oldRoles
     const duration = durationFor(Math.min(weight, profile.max))
     const proposed = index === 0 ? shot.shotSize || 'wide shot'
       : speaker ? (++speakerTurn % 2 ? 'over-the-shoulder shot' : 'close-up')
@@ -207,6 +214,7 @@ export function splitShotByCoverage<T extends CoverageShot>(shot: T, profile: Vi
       duration,
       shotSize,
       angle,
+      openingRoles,
       visualPrompt: `${framing}. ${sceneDetail}`.trim(),
       videoPrompt,
       motionDirection: undefined,
