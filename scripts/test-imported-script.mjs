@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 
 const bundled = await build({
   stdin: {
-    contents: "export * from './src/services/canvas/scriptPermission'; export * from './src/utils/scriptMarkdown'; export * from './src/utils/storyBrief'",
+    contents: "export * from './src/services/canvas/scriptPermission'; export * from './src/utils/scriptMarkdown'; export * from './src/utils/storyBrief'; export { extractStageFromText } from './src/services/canvas/pipeline'",
     resolveDir: process.cwd()
   },
   bundle: true,
@@ -14,7 +14,7 @@ const bundled = await build({
 })
 const {
   permittedScriptEdit, requestsScriptExtraction, looksLikeUserPlay, isProtectedScript,
-  extractSubjectsFromPlay, extractLocationsFromPlay, scriptFromImportedPlay, isNewStoryBrief
+  extractSubjectsFromPlay, extractLocationsFromPlay, scriptFromImportedPlay, isNewStoryBrief, extractStageFromText
 } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'))
 
 test('사용자의 한국어 대본 편집 지시만 허가한다', () => {
@@ -33,6 +33,10 @@ test('한국어 스토리보드 분할과 인물·장소 추출 요청을 구분
   for (const request of ['스토리보드 나눠 줘', '콘티 짜 줘', '분할해 줘', '인물·장소 뽑아 줘', '인물과 장소를 추출해 주세요', '스토리보드 다시 추출해 줘', '다시 쓰지 말고 스토리보드 나눠 줘', '추출']) {
     assert.equal(requestsScriptExtraction(request), true, request)
   }
+  assert.equal(extractStageFromText('인물·장소 뽑아 줘'), undefined)
+  assert.equal(extractStageFromText('장소 뽑아 줘'), 'scenes')
+  assert.equal(extractStageFromText('인물 뽑아 줘'), 'subjects')
+  assert.equal(extractStageFromText('스토리 보드 나눠 줘'), 'shots')
   for (const request of ['계속', '장면 이미지 다시 그려 줘', '대본 다시 써 줘', '스토리보드 나누지 마', '스토리보드 나눠 주지 마', '장소 추출하지 마']) {
     assert.equal(requestsScriptExtraction(request), false, request)
   }

@@ -27,9 +27,11 @@ export function extractStageNoun(stage: ExtractStage): string {
 
 export function extractStageFromText(text: string): ExtractStage | undefined {
   const t = String(text || '').trim()
-  if (/人物|인물|캐릭터|\b(?:cast|characters)\b/i.test(t) && !/场景|分镜|장소|장면|배경|스토리보드|콘티|\b(?:locations|storyboard|shots)\b/i.test(t)) return 'subjects'
-  if (/场景|장소|장면|배경|\blocations\b/i.test(t) && !/分镜|스토리보드|콘티|\b(?:storyboard|shots)\b/i.test(t)) return 'scenes'
-  if (/分镜|提炼节点|重新提炼|스토리보드|콘티|\b(?:storyboard|shots)\b/i.test(t)) return 'shots'
+  if (/分镜|提炼节点|重新提炼|스토리\s*보드|콘티|\b(?:storyboard|shots)\b/i.test(t)) return 'shots'
+  const subjects = /人物|인물|캐릭터|\b(?:cast|characters)\b/i.test(t)
+  const scenes = /场景|장소|장면|배경|\blocations\b/i.test(t)
+  if (subjects && !scenes) return 'subjects'
+  if (scenes && !subjects) return 'scenes'
   return undefined
 }
 

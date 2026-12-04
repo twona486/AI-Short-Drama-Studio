@@ -436,7 +436,8 @@ export async function runAgentTurn(
   } else if (extractingProtectedPlay) {
     const requestedStage = looksLikeUserPlay(baseText) ? undefined : extractStageFromText(baseText)
     const canRunStage = requestedStage === 'subjects' || requestedStage === 'scenes' ||
-      (requestedStage === 'shots' && p0.subjects?.length && p0.scenes?.length)
+      (requestedStage === 'shots' && p0.subjects?.length && p0.scenes?.length &&
+        (!p0.shots.length || /다시|재추출|\b(?:again|re-extract)\b/i.test(baseText)))
     plan = {
       say: '대본 원문에서 추출해요.',
       actions: [{ tool: 'extract_cast', ...(canRunStage ? { extractStage: requestedStage } : {}) }]
