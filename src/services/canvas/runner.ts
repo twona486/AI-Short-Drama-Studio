@@ -77,6 +77,7 @@ import {
   extractPlayDirectives,
   extractSceneSlice
 } from '@/utils/scriptMarkdown'
+import { isProtectedScript } from './scriptPermission'
 import { countAddedPlayScenes } from '@/utils/playContinue'
 import {
   h3VoiceMode,
@@ -2580,7 +2581,7 @@ export async function runGeneratePlay(
   const project = useProjectStore()
   const continueMode = opts?.mode === 'continue'
   const brief = opts?.brief?.trim()
-  if (continueMode && !isPlayReady(project.current?.script)) {
+  if (continueMode && !isPlayReady(project.current?.script) && !isProtectedScript(project.current?.script)) {
     throw new Error('전체 대본을 먼저 작성한 뒤 이어 쓰십시오.')
   }
   // brief는 이번 요청의 입력이다. 생성이 성공하기 전에는 기존 대본을 새 요청으로 덮어쓰지 않는다.
@@ -2956,7 +2957,7 @@ export async function runExtractStoryboard(
       existingSubjects,
       existingScenes,
       workflowMode: project.current.script.workflowMode,
-      verbatim: project.current.script.origin === 'imported',
+      verbatim: isProtectedScript(project.current.script),
       resumeBatchShots: resumeBatches,
       resumeBatchDrafts: resumeDrafts,
       onBatchDraft: async (index, rows) => {

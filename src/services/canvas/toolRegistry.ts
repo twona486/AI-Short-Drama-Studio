@@ -3,6 +3,7 @@ import { needsExternalTts } from '@/utils/shot'
 import { stillModeForShot, shotsMissingKeyframe, shotsMissingStoryboard, needsShotFrames, shotUsesFrames } from '@/utils/videoStill'
 import { inferVisualStyleFromText } from '@/utils/visualStyle'
 import { topicFromBrief } from '@/utils/storyBrief'
+import { isProtectedScript, permittedScriptEdit } from './scriptPermission'
 import { controlledSignal, isAbortError, isTimeoutAbort } from '@/services/ai/abort'
 import { VIDEO_GEN_CONCURRENCY } from './jobs'
 import {
@@ -89,6 +90,7 @@ export interface AgentToolAction {
 }
 
 export interface ToolExecutionContext {
+  request?: string
   signal?: AbortSignal
   onLog: (message: string) => void
 }
@@ -184,7 +186,7 @@ export function preflightRegisteredTool(raw: unknown): ToolPreflight {
     return { state: 'skip', detail: '캐릭터, 장면과 스토리보드 추출을 마쳤어요. 이미지를 다시 그리려면 생성 도구를 사용하세요.' }
   }
 
-  if (action.tool === 'extract_cast' && !(project.script?.playReady && project.script.content?.trim())) {
+  if (action.tool === 'extract_cast' && !((project.script?.playReady || project.script?.origin === 'imported') && project.script.content?.trim())) {
     return {
       state: 'repair',
       detail: '노드를 추출하려면 완성된 대본이 필요합니다. 먼저 대본을 작성합니다.',
@@ -524,11 +526,11 @@ const definitions: ToolDefinition[] = [
       )
       const explicitReplace =
         /重新写(?:完整)?剧本|重写(?:完整)?剧本|换(?:一个|成).{0,12}(?:故事|剧本)|新故事|新剧本|从头(?:写|开始)|대본(?:을)?\s*다시\s*써|새\s*(?:대본|이야기)/.test(text)
-      if (cur.script?.origin === 'imported' && !explicitReplace) {
-        ctx.onLog('가져온 대본의 원문을 유지합니다.')
-        return '가져온 대본의 본문을 보존해요. 스토리보드는 바로 추출할 수 있어요. 다시 쓰려면 ‘대본을 다시 써 줘’라고 명시하세요.'
+      if (isProtectedScript(cur.script) && permittedScriptEdit(ctx.request) !== 'write') {
+        ctx.onLog('가져온 대본의 원문을 유지해요.')
+        return '가져온 대본의 본문을 보존해요. 스토리보드는 바로 추출할 수 있어요. 다시 쓰려면 ‘대본을 다시 써 줘’라고 요청해 주세요.'
       }
-      if (hasFullPlay && !explicitReplace) {
+      if (hasFullPlay && !(explicitReplace || permittedScriptEdit(ctx.request) === 'write')) {
         ctx.onLog('전체 대본이 있어 현재 채팅 내용으로 덮어쓰지 않았습니다.')
         return '기존 전체 대본을 보존해요. 캐릭터 피드백이나 부분 수정 시에도 본문을 유지해요.'
       }
@@ -560,6 +562,12 @@ const definitions: ToolDefinition[] = [
   {
     name: 'generate_play', phase: 0, timeoutMs: 420_000, estimate: oneLlm,
     async execute(action, ctx) {
+      const project = useProjectStore()
+      const script = project.current?.script
+      if (isProtectedScript(script) && permittedScriptEdit(ctx.request) !== 'write') {
+        ctx.onLog('기존 대본의 원문을 유지해요.')
+        return '캔버스의 대본에서 인물, 장소와 스토리보드를 추출할 수 있어요. 다시 쓰려면 ‘대본을 다시 써 줘’라고 요청해 주세요.'
+      }
       const { runGeneratePlay } = await import('./runner')
       await runGeneratePlay(ctx.onLog, ctx.signal, undefined, {
         mode: 'write',
@@ -572,6 +580,8 @@ const definitions: ToolDefinition[] = [
   {
     name: 'continue_play', phase: 0, timeoutMs: 420_000, estimate: oneLlm,
     async execute(action, ctx) {
+      const script = useProjectStore().current?.script
+      if (isProtectedScript(script) && permittedScriptEdit(ctx.request) !== 'continue') throw Error('가져온 대본을 이어 쓰려면 ‘이어 써 줘’라고 요청해 주세요.')
       const { runGeneratePlay } = await import('./runner')
       await runGeneratePlay(ctx.onLog, ctx.signal, undefined, {
         mode: 'continue',
@@ -584,6 +594,12 @@ const definitions: ToolDefinition[] = [
   {
     name: 'generate_storyboard', phase: 0, timeoutMs: 420_000, estimate: oneLlm,
     async execute(action, ctx) {
+      const project = useProjectStore()
+      const script = project.current?.script
+      if (isProtectedScript(script) && permittedScriptEdit(ctx.request) !== 'write') {
+        ctx.onLog('기존 대본의 원문을 유지해요.')
+        return '캔버스의 대본에서 인물, 장소와 스토리보드를 추출할 수 있어요. 다시 쓰려면 ‘대본을 다시 써 줘’라고 요청해 주세요.'
+      }
       const { runGeneratePlay } = await import('./runner')
       await runGeneratePlay(ctx.onLog, ctx.signal, undefined, {
         mode: 'write',
@@ -1042,7 +1058,14 @@ const definitions: ToolDefinition[] = [
   },
   {
     name: 'run_node', phase: 2, timeoutMs: 30 * 60_000, required: ['nodeId'], estimate: oneImage,
-    async execute(action, ctx) { await runCanvasNode(action.nodeId!, progress(ctx), ctx.signal); return '노드 실행을 완료했어요.' }
+    async execute(action, ctx) {
+      const p = useProjectStore().current
+      if (isProtectedScript(p?.script) && p?.canvas?.nodes.some(n => n.id === action.nodeId && n.type === 'script') && permittedScriptEdit(ctx.request) !== 'write') {
+        throw Error('대본 노드를 실행하면 원문을 다시 작성합니다. 스토리보드를 만들려면 원문에서 추출해 주세요.')
+      }
+      await runCanvasNode(action.nodeId!, progress(ctx), ctx.signal)
+      return '노드 실행을 완료했어요.'
+    }
   },
   {
     name: 'optimize_node_prompt', phase: 2, timeoutMs: 240_000, required: ['nodeId'], estimate: oneLlm,

@@ -27,9 +27,11 @@ export function extractStageNoun(stage: ExtractStage): string {
 
 export function extractStageFromText(text: string): ExtractStage | undefined {
   const t = String(text || '').trim()
-  if (/人物/.test(t) && !/场景|分镜/.test(t)) return 'subjects'
-  if (/(场景描点|场景锚点|场景)/.test(t) && !/分镜/.test(t)) return 'scenes'
-  if (/分镜|提炼节点|重新提炼/.test(t)) return 'shots'
+  if (/分镜|提炼节点|重新提炼|스토리\s*보드|콘티|\b(?:storyboard|shots)\b/i.test(t)) return 'shots'
+  const subjects = /人物|인물|캐릭터|\b(?:cast|characters)\b/i.test(t)
+  const scenes = /场景|장소|장면|배경|\blocations\b/i.test(t)
+  if (subjects && !scenes) return 'subjects'
+  if (scenes && !subjects) return 'scenes'
   return undefined
 }
 
@@ -43,7 +45,7 @@ export function extractStageLabel(p: Project | null | undefined): string {
 
 export function nextPipelineStep(p: Project | null | undefined): PipelineStep | null {
   if (!p) return { id: 'play', label: '대본 작성', tools: [{ tool: 'generate_play' }], focusNodeId: 'script' }
-  const playReady = Boolean(p.script?.playReady && p.script.content?.trim())
+  const playReady = Boolean((p.script?.playReady || p.script?.origin === 'imported') && p.script.content?.trim())
   if (!playReady) {
     return {
       id: 'play',
@@ -189,7 +191,7 @@ export function clarifyMessage(p: Project | null | undefined): string {
     lines.push('3. 대본만 필요하신가요, 아니면 캐릭터 설정·장면 이미지·스토리 개요판도 만들까요? 모두 진행하려면 ‘전체 워크플로’라고 요청하세요.')
     return lines.join('\n')
   }
-  if (!p.script?.playReady) {
+  if (!p.script?.playReady && p.script?.origin !== 'imported') {
     return '초안이 있어요. ‘대본 작성’이나 ‘계속’이라고 하면 전체 대본부터 작성해요. 노드 추출은 그다음 단계예요.'
   }
   if (!p.shots.length) {

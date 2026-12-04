@@ -1667,7 +1667,7 @@ Report visible facts only. Do not infer brands, specifications, prices, efficacy
     const stopAfter = input.extractStopAfter || startAt
     const stageOrder = { subjects: 0, scenes: 1, shots: 2 } as const
     onProgress?.(
-      `Extract in order: characters, locations, then shots. This step handles only ${startAt === 'subjects' ? 'characters' : startAt === 'scenes' ? 'locations' : 'shots'}。`
+      `인물, 장소, 스토리보드 순서로 진행해요. 이번 단계에서는 ${startAt === 'subjects' ? '인물' : startAt === 'scenes' ? '장소' : '스토리보드'}만 추출해요.`
     )
 
     const runPart = async (
@@ -1732,6 +1732,7 @@ Report visible facts only. Do not infer brands, specifications, prices, efficacy
 
     // 캐릭터 프로필은 한국어, 생성 모델용 음색 지시는 영어로 요청한다.
     const subjectSystem = `You extract character records. Use every independent subsection under "## 캐릭터" (or the equivalent heading in an imported script) and any people, animals, products, or key subjects that appear, are seen through a keepsake or portrait, or exert visible pressure. Do not extract locations, shots, asset images, or prop lists. Include deceased parents and absent opponents when their ### records exist. Preserve names from the script. If someone has both a name and a role, put the most-used short name in name and the full identity and aliases in role for matching. Describe age, face shape, hair, build, base clothing, shoes, and stable visual features. Include permanent anatomy from the screenplay (including tails, animal ears and horns) in description, written separately from clothing and accessories. Carry these details even when a face reference does not show them. Any story object that can be carried, worn, removed or transferred (including masks and bracelets) belongs exclusively in shot prop state, even when introduced as part of the costume. Do not only label someone the protagonist. Keep description focused on identity and appearance, with no place or weather. Character sheets will use four views on seamless white. Put all temporary states exclusively in stateVariants, including tears, expressions, injuries, wetness, stains, pose, and putting on, removing or holding a prop or accessory; use "none" when nothing changes. Write user-facing character descriptions and roles in Korean (한국어).
+If the script has no character section, include only speakers and people explicitly named in the source. When the script does not describe an appearance, write "대본에 외형 묘사가 없어요." Do not invent clothing, faces, relationships, or backstories.
 ${productNote}
 Write one voicePrompt in English for every person, covering age and gender, timbre (raspy, bright, slow, nasal, or similar), speed and intensity, emotional tone, and an appropriate accent or speaking habit. Use one consistent voice in the entire film. For animal and other, use an empty string.
 Output JSON only: {"subjects":[{"name":"Short name","kind":"person|animal|other","description":"Stable physical identity and default wardrobe only, excluding location and temporary states","role":"Identity, dramatic function, and aliases"${input.cutProfile?.strategy === 'coverage' ? ',"wardrobe":"English base clothing only, no props or temporary accessories"' : ''},"stateVariants":"Changes in this episode, or none","voicePrompt":"English vocal qualities and delivery, empty for non-person subjects","fromReference":false}]}. Before returning, verify a record for every ###, separate people who speak, act, or are seen, and a voicePrompt for every person.`
@@ -1819,7 +1820,10 @@ Return a top-level object with a nonempty scenes array. Do not nest inside data 
     if (stageOrder[startAt] <= stageOrder.scenes) {
       onProgress?.('2/3단계 — 장면의 기준 정보를 추출하는 중…')
       const playScenes = extractLocationsFromPlay(play)
-      {
+      if (input.verbatim && playScenes.length) {
+        onProgress?.(`대본에서 장소 ${playScenes.length}곳을 바로 추출했어요.`)
+        scenePart = { raw: { scenes: playScenes }, model: parallelModel }
+      } else {
         const sceneUser = `Topic: ${input.topic || '(unspecified)'}
 Aspect ratio: ${input.aspectRatio}
 

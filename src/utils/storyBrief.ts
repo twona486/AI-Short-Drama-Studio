@@ -1,4 +1,6 @@
 import type { Project } from '@/types'
+import { looksLikeUserPlay } from '@/utils/scriptMarkdown'
+import { isProtectedScript, permittedScriptEdit, requestsScriptExtraction } from '@/services/canvas/scriptPermission'
 
 const PIPELINE_CMD =
   /^(继续|下一步|先看看|确认通过|验收|提炼节点|重新提炼|续写|全流程|전체\s*과정|계속(?:해)?|다음 단계|먼저 보여 줘|대본 승인|샷.*추출|이어 쓰|continue|next step|show progress|approve|extract shots)|第\s*\d+\s*镜|出人设|出图|配图|生成视频|口播|\bshot\s+\d+\b|\d+번 샷|이미지 생성|영상 생성|내레이션/i
@@ -59,6 +61,10 @@ export function isNewStoryBrief(text: string, p?: Project | null): boolean {
   if (/续写|接着写|再写[一两三四\d]*场|提炼节点|确认通过|第\s*\d+\s*镜|이어 쓰|샷 추출|대본 승인|continue|extract shots|approve/i.test(t) && t.length < 40) {
     return false
   }
+  if (looksLikeUserPlay(t) || requestsScriptExtraction(t)) return false
+  const edit = permittedScriptEdit(t)
+  if (edit === 'write') return true
+  if (edit === 'continue' || isProtectedScript(p?.script)) return false
   const creative =
     t.length >= 16 &&
     /故事|剧本|动漫|短片|主题|修仙|穿越|都市|创作|拍一|写一|帮我写|来一个|炼丹|女主|3D|Q版|이야기|대본|애니메이션|숏드라마|주인공|선협|창작|써 줘|story|script|anime|short film|protagonist|write a/i.test(t)

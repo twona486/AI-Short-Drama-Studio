@@ -8,11 +8,13 @@ import { useProjectStore } from '@/stores'
 import type { Project } from '@/types'
 import { needsShotFrames, shotsMissingKeyframe, shotsMissingStoryboard } from '@/utils/videoStill'
 import { collectStoryBrief, isNewStoryBrief } from '@/utils/storyBrief'
+import { looksLikeUserPlay, scriptFromImportedPlay } from '@/utils/scriptMarkdown'
+import { isProtectedScript, permittedScriptEdit, requestsScriptExtraction } from './scriptPermission'
 import { rebuildCanvasGraph } from './layout'
 import { projectContextPrompt } from './contextBuilder'
 import { runAgentLoop } from './agentLoop'
 import { canvasInspectionRefs, canvasVisionReady, isTailContinuationRequest } from './agentMedia'
-import { explicitlyRequestsExtraction, normalizeAssetRedo, uniqueActions } from './actionPolicy'
+import { normalizeAssetRedo, uniqueActions } from './actionPolicy'
 import { buildMaterialBlock, type AgentAttachment } from './attachments'
 import { getAgentState } from './taskStore'
 import {
@@ -106,7 +108,7 @@ Required behavior:
 - Regenerating an existing character or background image is generation, not extraction. For a whole group, use generate_all_sheets or generate_all_scenes with regenerate:true. For missing items, omit regenerate. Use the specific generator or run_node for one existing asset. Change character or scene prompts through update_node with subject:<id> or scene:<id>.
 - When the user changes the visual style, first call set_visual_style with the agreed new style. Update prompts that conflict with it before generation. Resolve references such as "this style" from the latest explicit agreement. Preserve script dialogue, identities and connections. Respect explicit generation order. Applying a style to future videos does not approve regenerating all existing videos.
 - Preserve any stated final runtime verbatim in seed_script and generate_play text. The script and shot count depend on it. Storyboard duration should be within ten seconds of the target. For a short film with no requested length, ask for it in say.
-- Use continue_play for a continuation and preserve existing scenes. For an explicit rewrite or a new unrelated story, run seed_script with the latest original story, style, duration, genre and characters, then generate_play. For a completed imported script, use only extract_cast for breakdown, character and scene extraction. Preserve its plot and dialogue. Rewrite only on explicit request.
+- Use continue_play for a continuation and preserve existing scenes. For an explicit rewrite or a new unrelated story, run seed_script with the latest original story, style, duration, genre and characters, then generate_play. An uploaded, pasted, or imported complete script is the source of truth. Use only extract_cast for breakdown and extract only people and locations from the text. Keep the plot and dialogue verbatim. Rewrite or append only on an explicit request for that operation. A generic request to continue advances the workflow.
 - Do expensive batches in small groups by default. After a batch, state the next step and wait for approval or a full-workflow request. Execute ordinary authorized node creation, connections, deletion, prompt edits, renaming, one-node reruns, layout and health checks in one turn.
 - For ordinary standalone video, create the event's keyframe from the character and location references. Reserve storyboards for the short-drama workflow.
 - For start/end-frame mode, generate both frames before generating each video. Use generate_all_frames for missing pairs or generate_shot_frames for an individual shot. The order is character references, locations, start/end frames, and video. Skip the keyframe or storyboard stage for those shots. If frame generation fails, record it and allow the existing fallback.
@@ -252,10 +254,22 @@ export async function runAgentTurn(
   const material = await buildMaterialBlock(userText, options.attachments, (label) =>
     onEvent({ kind: 'log', label })
   )
+  const savedPlay = await keepUploadedPlay(baseText, options.attachments)
+  if (savedPlay) {
+    onEvent({ kind: 'log', label: '입력한 대본을 저장했어요. 원문을 바탕으로 추출해요.' })
+  }
+  const protectedPlay = isProtectedScript(p0.script)
+  const scriptEdit = protectedPlay ? permittedScriptEdit(baseText) : null
+  const extractingProtectedPlay = protectedPlay && !scriptEdit && requestsScriptExtraction(baseText)
+  const advancingProtectedPlay = protectedPlay && isContinueRequest(baseText) && nextPipelineStep(p0)?.id === 'board'
+  const directScriptAction = extractingProtectedPlay || advancingProtectedPlay || Boolean(scriptEdit)
+  if (savedPlay && looksLikeUserPlay(baseText) && !extractingProtectedPlay) {
+    return { reply: '입력한 대본을 저장했어요. 인물과 장소, 스토리보드를 추출할 수 있어요.', results: [], chips: statusChips(p0) }
+  }
   if (material) userText = `${material}\n\n${userText}`
   const hasPipeline = hasPipelineData(p0)
   // 실제 모드에서는 모델로 의도를 분류한다. 데모 모드에서는 detectIntent를 사용한다.
-  const intent = await detectIntentSmart(
+  const intent = directScriptAction ? { kind: 'pipeline' as const, label: scriptEdit ? '대본 편집' : '대본에서 추출', needsTools: true, confidence: 'high' as const } : await detectIntentSmart(
     baseText,
     {
       hasPipeline,
@@ -272,7 +286,7 @@ export async function runAgentTurn(
     await project.save()
     return { reply: '스타일을 ‘' + styleAnswer.medium + '’로 정했어요. 다음 캐릭터 이미지와 장면 이미지, 영상에 적용해요. ‘계속’이라고 입력하면 제작을 이어가요.', results: [], chips: [{ label: '계속', text: '계속' }] }
   }
-  if (['pipeline', 'create_asset', 'prompt_polish'].includes(intent.kind)) {
+  if (!directScriptAction && ['pipeline', 'create_asset', 'prompt_polish'].includes(intent.kind)) {
     const requested = lookFromTexts('cinematic', baseText, styleLinesFromPlay(userText))
     const known = p0.visualStylePreference ? lookFromTexts('cinematic', p0.visualStylePreference) : lookFromScript(p0.script)
     if (!requested.userNamed && !known.userNamed) {
@@ -349,7 +363,7 @@ export async function runAgentTurn(
       onEvent({ kind: 'plan', label: '1단계 계획 — 노드 프롬프트 최적화', plan: buildPlanFromActions(plan0.actions as any, intent.label) })
       onEvent({ kind: 'log', label: '캔버스 작업을 시작해요.' })
       const loop0 = await runAgentLoop(plan0.actions, {
-        request: userText,
+        request: baseText,
         autonomy: options.autonomy ?? getAgentState().autonomy,
         signal: options.signal,
         onEvent
@@ -384,6 +398,7 @@ export async function runAgentTurn(
     !nodePath &&
     !material &&
     getAIMode() !== 'real' &&
+    !directScriptAction &&
     isVagueRequest(baseText, p0) &&
     !wantAll(baseText) &&
     !isContinueRequest(baseText) &&
@@ -407,7 +422,27 @@ export async function runAgentTurn(
 
   let plan: { say: string; actions: any[]; done?: boolean }
 
-  if (isContinueRequest(baseText) && !wantAll(baseText)) {
+  if (scriptEdit === 'continue') {
+    plan = { say: '기존 대본에 새 장면을 이어 써요.', actions: [{ tool: 'continue_play', text: baseText }] }
+  } else if (scriptEdit === 'write') {
+    const original = p0.script?.content || ''
+    plan = {
+      say: '요청에 맞춰 대본을 다시 작성해요.',
+      actions: [{
+        tool: 'generate_play',
+        text: `${baseText}\n\nRewrite this screenplay according to the request above. Write the screenplay in Korean.\n\nOriginal screenplay\n${original}`
+      }]
+    }
+  } else if (extractingProtectedPlay) {
+    const requestedStage = looksLikeUserPlay(baseText) ? undefined : extractStageFromText(baseText)
+    const canRunStage = requestedStage === 'subjects' || requestedStage === 'scenes' ||
+      (requestedStage === 'shots' && p0.subjects?.length && p0.scenes?.length &&
+        (!p0.shots.length || /다시|재추출|\b(?:again|re-extract)\b/i.test(baseText)))
+    plan = {
+      say: '대본 원문에서 추출해요.',
+      actions: [{ tool: 'extract_cast', ...(canRunStage ? { extractStage: requestedStage } : {}) }]
+    }
+  } else if (isContinueRequest(baseText) && !wantAll(baseText)) {
     plan = continuePlan(p0)
   } else if (getAIMode() === 'real' && !isContinueRequest(baseText)) {
     onEvent({ kind: 'think', label: '작업을 계획하는 중…' })
@@ -496,11 +531,11 @@ export async function runAgentTurn(
   onEvent({ kind: 'log', label: '캔버스 작업을 시작해요.' })
   const autonomy = options.autonomy ?? getAgentState().autonomy
   const loop = await runAgentLoop(plan.actions.slice(0, MAX_ACTIONS_PER_TURN), {
-    request: userText,
+    request: baseText,
     autonomy,
     signal: options.signal,
     onEvent,
-    replan: getAIMode() === 'real'
+    replan: !directScriptAction && getAIMode() === 'real'
       ? async ({ error, completed, remaining, attempt }) => {
           const repaired = await planStudioActions({
             system: `${TOOLS_HINT}\n${dialogueLanguagePrompt(useProjectStore().current?.settings.dialogueLanguage)}\n\nRecover only the failing step. Return at most 12 replacement steps. Remove tools chosen in error. Explicitly include the original target if it needs retrying. The runtime retains the untouched queue; do not list it again. An empty list stops. Diagnose from the error, successful steps and current canvas. Fill only missing dependencies before retrying. Select the correct tool; regenerating an image does not mean extracting the cast again. Make local input or output-quality fixes only. Allow one retry for a transient error. For auth, budget, content safety or a user decision, return no tools. Preserve completed output and the user's scope.`,
@@ -523,7 +558,7 @@ export async function runAgentTurn(
           ).filter(action => action.tool !== 'inspect_canvas_image').slice(0, MAX_ACTIONS_PER_TURN)
         }
       : undefined,
-    continue: getAIMode() === 'real' && (autonomy !== 'assist' || startsWithInspection)
+    continue: !directScriptAction && getAIMode() === 'real' && (autonomy !== 'assist' || startsWithInspection)
       ? async ({ completed, results: observedResults, round }) => {
           const next = await planStudioActions({
             system: `${TOOLS_HINT}\n${dialogueLanguagePrompt(useProjectStore().current?.settings.dialogueLanguage)}\n${canvasVisionReady() ? VISION_HINT : ''}\nThis is observation ${round} in the same task. The tools have actually run. Check the result against the original request. Treat image-tool results as read-only. If editing prompts, cite observed image numbers, identities and features without guessing. For an image question, answer directly. Generate only when the user requested an image or video. Avoid repeating successful steps or expanding scope.`,
@@ -1119,24 +1154,49 @@ function dedupeActions(actions: any[]): any[] {
   return uniqueActions(actions)
 }
 
-const SCRIPT_REWRITE = /重新写(?:完整)?剧本|重写(?:完整)?剧本|改写剧本|换(?:一个|成).{0,12}(?:故事|剧本)|新故事|新剧本|대본(?:을)?\s*(?:다시\s*(?:쓰|써|작성)|새로\s*(?:쓰|써|작성))|\brewrite (?:the )?(?:script|screenplay)\b/i
+function userPlayText(userText: string, attachments?: AgentAttachment[]): string {
+  const fromFile = (attachments || [])
+    .filter(item => looksLikeUserPlay(item.content) || (item.content.trim() && /\.(?:md|markdown|txt|fountain)$/i.test(item.name) && (/대본|각본|각색본|script|screenplay/i.test(item.name) || requestsScriptExtraction(userText))))
+    .map((item) => item.content.trim())
+    .sort((a, b) => b.length - a.length)[0]
+  if (fromFile) return fromFile
+  if (!looksLikeUserPlay(userText)) return ''
+  const [instruction, ...body] = userText.trim().split(/\r?\n/)
+  return requestsScriptExtraction(instruction) ? body.join('\n').trim() : userText.trim()
+}
 
-/** 가져온 완성 대본은 내용을 유지하며 샷으로 나눈다. */
+/** 첨부하거나 붙여 넣은 완성 대본을 프로젝트에 저장한다. */
+async function keepUploadedPlay(userText: string, attachments?: AgentAttachment[]): Promise<boolean> {
+  const play = userPlayText(userText, attachments)
+  const project = useProjectStore()
+  const current = project.current
+  if (!play || !current) return false
+  const existing = current.script?.content?.trim() || ''
+  if (existing === play && current.script?.origin === 'imported' && current.script?.playReady) return false
+  const filename = attachments?.find((item) => item.content.trim() === play)?.name || ''
+  const script = scriptFromImportedPlay(current, play, filename)
+  project.setScript(script)
+  project.applyPlayTitle(script.topic)
+  await project.save()
+  return true
+}
+
+/** 완성 대본의 본문은 사용자가 직접 요청한 경우에만 편집한다. */
 function protectImportedScript(actions: any[], userText: string): any[] {
-  const origin = useProjectStore().current?.script?.origin
-  if (origin !== 'imported' || SCRIPT_REWRITE.test(userText)) return actions
+  const script = useProjectStore().current?.script
+  if (!isProtectedScript(script)) return actions
+  const edit = permittedScriptEdit(userText)
   const kept = actions.filter(
-    (item) => !['generate_play', 'generate_storyboard', 'seed_script'].includes(String(item?.tool || ''))
+    (item) => item.tool === 'continue_play' ? edit === 'continue' :
+      !['generate_play', 'generate_storyboard', 'seed_script'].includes(String(item?.tool || '')) || edit === 'write'
   )
-  const askedSplit = explicitlyRequestsExtraction(userText)
-  if (askedSplit && actions.length && !kept.some((item) => item.tool === 'extract_cast')) {
+  if (requestsScriptExtraction(userText) && !kept.some((item) => item.tool === 'extract_cast')) {
     kept.unshift({ tool: 'extract_cast' })
   }
   return kept
 }
 
 function applyPlayGate(actions: any[], userText: string): any[] {
-  if (!actions.length) return actions
   actions = normalizeAssetRedo(actions, userText, useProjectStore().current)
   actions = protectImportedScript(actions, userText)
   const all = wantAll(userText)
