@@ -1,7 +1,7 @@
 import type { Shot } from '@/types'
 
 export type CinemaCropShot = Pick<Shot, 'shotSize' | 'visualPrompt' | 'propFocus'>
-export type FaceBounds = [top: number, bottom: number]
+export type FaceBounds = [top: number, bottom: number, kind?: "body"]
 
 export const CINEMA_RATIO = 21 / 9
 export const CINEMA_SAFE_FRAMING = 'Compose for the final 21:9 crop. In a taller source, reserve the upper and lower 12.5% for expendable background. Keep the crown, hair, mask, chin, visible hands and key props inside the retained area with visible margins. For full-body and wide shots, keep the entire legs, shoes and feet inside throughout the movement. For close-ups, use head-and-shoulders framing with headroom if needed. Preserve the opening shot size and camera distance in the ending frame; do not widen a medium or close shot into full-body merely to show feet. Lock the framing and margins through the ending; do not zoom or push in.'
@@ -27,14 +27,17 @@ export function cinemaCrop(sourceRatio: number, shot?: CinemaCropShot, faces: Fa
   }
   const closeUp = /close[\s_-]*up|클로즈[\s_-]*업|特写|特寫|アップ/i.test(shotSize)
   const fallback = closeUp ? 0 : 0.5
-  if (!faces.length) return { position: fallback, risk: closeUp, adjustable: true }
+  if (!faces.length) return { position: fallback, risk: preserveCinemaFrame(shot), adjustable: true }
 
   // 얼굴 상자 위로 머리카락과 가면 높이, 아래로 턱 여백을 확보한다.
   const maskFocus = /\bmask\b|가면|面具|仮面/i.test(shot?.propFocus ?? '')
   const topMargin = maskFocus ? 0.075 : 0.025
   const hairHeight = closeUp ? 0.48 : 0.38
-  const top = Math.min(...faces.map(([a, b]) => a - (b - a) * hairHeight - topMargin))
-  const bottom = Math.max(...faces.map(([, b]) => b + 0.025))
+  const top = Math.min(...faces.map(([a, b, kind]) => kind === "body" ? Math.max(0, a - 0.01) : Math.max(0, a - (b - a) * hairHeight - topMargin)))
+  const fullBody = /wide|full[ -]?body|long shot|와이드|전신|원경/i.test(shotSize)
+  // In a medium or close shot a torso already cut by the source has no visible feet to protect.
+  const bottom = Math.max(...faces.map(([a, b, kind]) =>
+    kind === "body" && !fullBody && b >= 0.97 ? a : Math.min(1, b + (kind === "body" ? 0.01 : 0.025))))
   const overflow = 1 - height
   const first = Math.max(0, bottom - height)
   const last = Math.min(overflow, top)

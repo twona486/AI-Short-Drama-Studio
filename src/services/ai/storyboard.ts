@@ -1027,7 +1027,7 @@ ${coverageRules(profile)}
 Aim for about ${estimate} shots. Add the shots needed for the script.
 ${dialogue}
 Every source action in the Action ledger must be visibly completed, including silent actions after the last dialogue. Assign its exact ID in sourceActionIds to the shot(s) that depict it. IDs are local to this excerpt: copy them without renumbering. Before returning, check every listed action ID occurs in at least one shot. Do not label a mere starting pose as completion. Never replace an action with a smile or omit a return walk, handoff, run, or disappearance. Split multi-step actions into enough shots. Preserve their order relative to dialogue. Return sourceActionIds: [] for shots without a source action. Use exact source names instead of gendered pronouns in all generation directions.
-Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Specify each visible face’s emotion and readable facial expression in performanceDirection. Use the current lines, subtext and preceding action. Name the person and describe the eyes, mouth or tension at the opening and any change through the cut. Record whether a smile is absent, restrained or sad when relevant. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly in the still and timed beats. For every openingProps entry record only its opening state. Locate each story prop’s first on-screen appearance in the screenplay and do not move it earlier. Before that beat, record notIntroduced=true, visible=false, and an empty owner, even if the item is featured later in the excerpt. Use visible=false without notIntroduced for an already established prop that is off screen. Do not mention future props in the still or motion beats before the scripted introduction. Cross-check against the preceding action, especially who wears or holds each item. Give every named background participant a depth, gaze target and one small scene-appropriate action or reaction during the shot. Use a separate silent reaction shot when the script calls for a distinct emotional beat; avoid adding it just to fill time. Describe mouth movement and delivery without quoting spoken words in videoPrompt. For motionDirection, write one visible action as a single sentence with a clear direction or target and the final position or prop owner. Refer to participants by clothing and opening screen position without using names. Leave motionDirection empty when a shot has no physical action. Do not include speaking or unrelated reactions in this field. For a substantial change in character position or prop state, set largeMotionEndState to an English description of the final still, including the precise final positions. For a prop transfer, describe what is now visibly absent from the former owner or location and which person holds or wears the single prop at the end. Otherwise leave largeMotionEndState empty. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
+Write natural Korean titles in 해요체 and sound descriptions. Give each shot continuity as opening state → visible change → ending state. Name the visible speaker by their source name. Specify each visible face’s emotion and readable facial expression in performanceDirection. Use the current lines, subtext and preceding action. Name the person and describe the eyes, mouth or tension at the opening and any change through the cut. Record whether a smile is absent, restrained or sad when relevant. Keep the speaker in focus except for a deliberate listener reaction marked reaction=true. Keep the foreground person distinct and out of focus. Write generation directions in English using source names exactly in the still and timed beats. For every openingProps entry record only its opening state. Locate each story prop’s first on-screen appearance in the screenplay and do not move it earlier. Before that beat, record notIntroduced=true, visible=false, and an empty owner, even if the item is featured later in the excerpt. Use visible=false without notIntroduced for an already established prop that is off screen. Do not mention future props in the still or motion beats before the scripted introduction. Cross-check against the preceding action, especially who wears or holds each item. A character described as masked, wearing or carrying an item during an action already has it in place at the opening. Do not invent a pickup or dressing action. Give every named background participant a depth, gaze target and one small scene-appropriate action or reaction during the shot. Use a separate silent reaction shot when the script calls for a distinct emotional beat; avoid adding it just to fill time. Describe mouth movement and delivery without quoting spoken words in videoPrompt. For motionDirection, write one visible action as a single sentence with a clear direction or target and the final position or prop owner. Refer to participants by clothing and opening screen position without using names. Leave motionDirection empty when a shot has no physical action. Do not include speaking or unrelated reactions in this field. For a substantial change in character position or prop state, set largeMotionEndState to an English description of the final still, including the precise final positions. For a prop transfer, describe what is now visibly absent from the former owner or location and which person holds or wears the single prop at the end. Otherwise leave largeMotionEndState empty. Write the visualPrompt as an English still and videoPrompt as two to five English timed beats from zero through the shot duration. Use the same framing and angle across the beats and describe visible action, movement, and eyelines.
 ${DIRECTOR_TIMELINE_SPEC}
 ${SYSTEM_CUE_RULES}
 Return JSON only: {"shots":[{"sourceActionIds":${JSON.stringify(actions.length ? [actions[0].id] : [])},"title":"short Korean title","shotSize":"wide|medium|close-up|over-the-shoulder|insert","angle":"eye-level|profile|low|high|behind","blocking":"positions, depth and body orientation","eyeline":"each visible character and their gaze target","screenSide":"who stays screen left and right","openingRoles":{"focus":"source name or empty for ensemble","foreground":"source name or empty","left":"source name or empty","right":"source name or empty","reaction":false},"openingProps":[{"name":"prop","owner":"source name or empty for unattended prop","placement":"opening placement or out of frame","visible":true,"notIntroduced":false}],"foreground":"named partner and edge occupied by their soft shoulder or back of head, or an empty string","cameraSide":"forward|reverse","continuity":"opening → change → ending","propFocus":"featured prop or empty","performanceDirection":"English directions by character: opening emotion and concrete facial expression; any change through the shot","propState":"each relevant prop, owner and position at opening; handoff beat and final owner if changed; or empty","visualPrompt":"still-frame prompt","motionDirection":"single physical action or empty","largeMotionEndState":"completed movement or prop state change as a still, or empty","videoPrompt":"timed motion prompt","duration":3,"audioDescription":"physical sound","lines":${JSON.stringify(ledger.length ? [ledger[0].id] : [])},"voiceover":"","audioMode":"h3-dialogue|tts|none","cameraMovement":"push|pull|pan|tilt|static|orbit","subjectNames":["source name"],"sceneName":"established location"}]}`
@@ -1796,7 +1796,7 @@ Return a top-level object with a nonempty scenes array. Do not nest inside data 
       if (!rows.length) throw new Error('캐릭터 추출에 실패했습니다. 대본에 캐릭터 섹션이나 대사의 화자 이름이 없고 모델도 명단을 반환하지 않았습니다.')
       const normalized = normalizeStoryboard(
         { subjects: rows, scenes: [], shots: [] },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
+        { existingSubjects: input.existingSubjects, style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
       const props = await pullRecurringProps(play, normalized.subjects ?? [])
       normalized.subjects = normalized.subjects?.map(subject => baseAppearance(subject, props.map(prop => prop.name)))
@@ -1857,7 +1857,7 @@ ${extractPlayForSceneStage(play)}`
       if (!rows.length) throw new Error('장면을 추출하지 못했습니다. 대본에 ‘환경과 장면’이나 ‘실내｜장소’가 없고 모델 응답에도 장소가 없습니다. 캐릭터 노드는 저장했습니다.')
       const normalized = normalizeStoryboard(
         { ...scenePart.raw, subjects: subjectPart.raw.subjects || [], scenes: rows, shots: [] },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
+        { existingSubjects: input.existingSubjects, style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
       await input.onExtractStage?.('scenes', { ...normalized, shots: [] })
       onProgress?.(`✓ 장면 ${normalized.scenes?.length || 0}개를 저장했습니다.`)
@@ -1925,7 +1925,7 @@ ${extractPlayForSceneStage(play)}`
       const shots = rows.flatMap((batch) => batch || [])
       return normalizeStoryboard(
         { ...scenePart.raw, subjects: subjectRows, scenes: sceneRows, shots },
-        { style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
+        { existingSubjects: input.existingSubjects, style: input.style, topic: input.topic, content: input.content, keywords: input.keywords, allowedShotDurations: input.allowedShotDurations, cutProfile: input.cutProfile, dialogueLanguage: input.dialogueLanguage, maxShotDuration: input.maxShotDuration }
       )
     }
     const landFinishedBatch = async (
@@ -2091,6 +2091,7 @@ ${extractPlayForSceneStage(play)}`
     }
     let parsed = await ensureShotDuration(
       normalizeStoryboard(merged, {
+        existingSubjects: input.existingSubjects,
         style: input.style,
         topic: input.topic,
         content: input.content,
@@ -2921,6 +2922,7 @@ function bindCastIntoShots(shots: StoryboardShot[], subjects: Subject[]): Storyb
 export function normalizeStoryboard(
   raw: any,
   opts: {
+    existingSubjects?: Subject[]
     style?: VisualStyle
     topic?: string
     content?: string
@@ -2972,8 +2974,17 @@ export function normalizeStoryboard(
     const n = String(s?.name || '').trim()
     return n && !isFieldLabelName(n)
   })
+  const savedCast = new Map(options.existingSubjects?.map(person => [person.name.trim(), person.id]))
+  const assignedIds = new Set(savedCast.values())
+  let nextSubject = 1
+  function subjectId(name: string) {
+    const saved = savedCast.get(name.trim())
+    if (saved) return saved
+    while (assignedIds.has(`sub_${nextSubject}`)) nextSubject++
+    return `sub_${nextSubject++}`
+  }
   const subjects: Subject[] = subjectRows.slice(0, 8).map((s: any, i: number) => ({
-    id: `sub_${i + 1}`,
+    id: subjectId(String(s?.name || '')),
     name: String(s?.name || `캐릭터 ${i + 1}`).trim() || `캐릭터 ${i + 1}`,
     kind: asKind(s?.kind),
     description: String(s?.description || '').trim(),

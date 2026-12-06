@@ -28,9 +28,9 @@ export function openingDirection(shot: Shot, useRoles = false): string {
   return [
     !useRoles && blocking && `Opening positions: ${blocking}.`,
     !shot.openingProps && shot.propState && `Opening props: use only the opening owner and placement from these notes. Apply later handoffs only after the opening frame: ${shot.propState}. Ignore handheld items or temporary accessories in character and scene reference images. Add only props visible at the opening with their named owner. Items outside the frame stay out, with no duplicates or transfers yet.`,
-    !useRoles && eyeline && `Eyelines: ${eyeline}.`,
+    eyeline && `Eyelines: ${eyeline}.`,
     !useRoles && shot.screenSide && `Screen positions: ${shot.screenSide}. Keep the established left and right.`,
-    'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',
+    !eyeline && 'Direct each visible face toward the specified partner or object within the scene, with eyes away from the lens.',
     shot.cameraSide === 'reverse' && 'Use the reverse scene reference for the actual background and viewing direction. Keep its distinct landmarks behind the subject instead of reusing the establishing view or mirroring it.',
     shot.cameraSide === 'forward' && 'Use the forward scene reference for the background landmarks and their relative positions.',
     !useRoles && shot.foreground && `Foreground: ${shot.foreground}.`,
@@ -46,6 +46,25 @@ export function openingDirection(shot: Shot, useRoles = false): string {
 
 export function notIntroducedProps(shot?: Shot) {
   return shot?.openingProps?.filter(prop => prop.notIntroduced).map(prop => prop.name) ?? []
+}
+
+/** Preserve explicit whole-shot directions from the still description in both generation stages. */
+export function wholeShotDirection(shot: Shot) {
+  const instructions = shot.visualPrompt?.split(/\n|(?<=[.!?。！？])\s+/u)
+    .filter(line => /\b(?:throughout (?:this|the) (?:shot|take)|for the entire (?:shot|take)|in every frame)\b|샷 내내|컷 내내|全程|镜头始终/i.test(line))
+  return instructions?.length ? `These directions apply from the first frame through the last, overriding conflicting staging notes: ${instructions.join(' ')}` : ''
+}
+
+export function precedingShotState(shot: Shot, project: Project) {
+  const previous = project.shots?.filter(item => item.index < shot.index)
+    .sort((a, b) => b.index - a.index)[0]
+  if (!previous || previous.sceneId !== shot.sceneId) return ''
+  const ending = previous.largeMotionEndState || previous.continuity?.split(/→|->/).at(-1)
+  if (!ending && !previous.propState) return ''
+  return [ending && `At the preceding cut: ${ending.trim()}`,
+    previous.propState && `Previous prop history: ${previous.propState}`,
+    'Start from the resulting positions and ownership. Do not replay the preceding action.'
+  ].filter(Boolean).join(' ')
 }
 
 export function openingCastDirection(shot: Shot, project: Project, references: ID[] = []) {
@@ -76,19 +95,23 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
     ].filter(Boolean).join(', ') + '.'
   })
   const props = shot.openingProps?.filter(prop => prop.visible !== false && !prop.notIntroduced).map(prop => {
-    const owner = (project.subjects ?? []).find(person => person.id === prop.ownerId)
+    const owner = (project.subjects ?? []).find(person => person.id === prop.ownerId) ??
+      (prop.ownerId && prop.ownerId === shot.openingRoles?.leftId ? roles?.left :
+        prop.ownerId && prop.ownerId === shot.openingRoles?.rightId ? roles?.right : undefined)
     return `${prop.name}: ${owner ? (roleLabel(owner.id) || owner.name) + ', ' : ''}${prop.placement}`
   }).join('. ')
   const futureProps = notIntroducedProps(shot)
   return [
     cast.length && `Cast limit: exactly ${cast.length} specified characters. Keep every listed person visibly in frame, including any background participant. An assigned foreground shoulder counts as that character. No extra people, no crowd, no duplicated character. Never swap faces, bodies, clothes or sides.`,
     ...people,
+    precedingShotState(shot, project),
     grouped && blocking && `Group positions: ${blocking}. Compose each person at their specified depth without obscuring the additional participants.`,
     shot.openingRoles && roles?.left && roles.right && !roles.foreground &&
-      `${roleLabel(roles.left.id)} and ${roleLabel(roles.right.id)} face each other. Any other named character stays behind that pair. Leave the rest of the background empty.`,
+      `${roleLabel(roles.left.id)} stays on the left and ${roleLabel(roles.right.id)} stays on the right. Follow the specified body orientations and eyelines. Any other named character stays behind that pair. Leave the rest of the background empty.`,
     !grouped && roles?.focus && roles.foreground && `Focus on ${roleLabel(roles.focus.id)} looking at ${roleLabel(roles.foreground.id)}, the near foreground partner. Only ${roleLabel(roles.focus.id)} has a clearly visible face. Keep the foreground partner's face out of view and both gazes off the lens.`,
-    futureProps.length && `These props have not yet appeared: ${futureProps.join(', ')}. Keep them entirely absent from the opening, even if a description or reference shows them.`,
-    shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`
+    futureProps.length && 'Show only the listed opening inventory, even if references include additional objects.',
+    shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`,
+    wholeShotDirection(shot)
   ].filter(Boolean).join('\n')
 }
 

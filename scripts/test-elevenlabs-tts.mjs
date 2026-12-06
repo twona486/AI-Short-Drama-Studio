@@ -217,3 +217,16 @@ test('목소리 라이브러리의 언어 필터가 프로젝트 선택을 따�
   }, new AbortController().signal)
   assert.deepEqual(result.voices[0].languages, ['ja'])
 })
+
+test('음악 응답에 크레딧이 없으면 조회 잔액 차이를 기록합니다', async (context) => {
+  let queries = 0
+  context.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/user/subscription')) return Response.json({
+      character_limit: 1000, character_count: ++queries === 1 ? 100 : 155
+    })
+    return new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/mpeg' } })
+  })
+  const reply = await requestElevenLabs('stub', {kind: 'music', prompt: 'Piano', durationMs: 4000}, new AbortController().signal)
+  assert.equal(reply.credits, 55)
+  assert.equal(reply.creditsSource, "balance")
+})

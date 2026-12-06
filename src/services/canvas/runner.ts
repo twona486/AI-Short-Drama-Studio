@@ -4,7 +4,7 @@ import { isPanelFrameImage } from "@/utils/frameImage"
 import { useToastStore } from "@/stores/toast"
 import { estimateImage, estimateSpeech, estimateVideo } from '@/services/ai/generationCosts'
 import type { GenerationEstimate } from '@/services/ai/generationPricing'
-import { activeSceneMasterId, openingCastDirection, openingExpression, sceneMasterEditPrompt } from "@/utils/sceneMaster"
+import { activeSceneMasterId, precedingShotState, wholeShotDirection, openingCastDirection, openingExpression, sceneMasterEditPrompt } from "@/utils/sceneMaster"
 import { imageReferenceLimit, supportsSceneMasterEdit } from "@/services/ai/image"
 import { dialogueLanguage, type DialogueLanguage } from '@/utils/dialogueLanguage'
 import { ltxLipSyncFramePrompt, ltxLipSyncPrompt, ltxLipSyncSpeaker, ltxShotPrompt, ltxShotSpeechTooFast } from '@/services/ai/ltxShotPrompt'
@@ -1829,7 +1829,8 @@ export async function generateShotVideo(shot: Shot, onProgress?: (msg: string) =
     const result = await generateVideo({
       shotId: shot.id,
       castNames: subjectsForShot(shot, p).map(subject => subject.name),
-      prompt: lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
+      prompt: [lipSyncPrompt ?? (lipSyncDuration ? '' : ltxShotPrompt(shot, resolveShotSpeakerVoice(shot, p), duration)),
+        precedingShotState(shot, p), wholeShotDirection(shot)].filter(Boolean).join(' '),
       cameraMovement: 'static',
       lipSyncWav,
       imageBlob: first,

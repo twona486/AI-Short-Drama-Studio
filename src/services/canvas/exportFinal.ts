@@ -12,7 +12,7 @@ import { canBuildExport, resolveExportCaptionCues, clipAudioSelection, ensureTim
 import type { AspectRatio } from '@/types'
 import { inspectCinemaCrop } from '@/services/ffmpeg/cinemaCrop'
 import { playableMediaBlob } from '@/services/ffmpeg/probe'
-import { cinemaCropRisk, cropPosition, preserveCinemaFrame } from '@/utils/cinemaCrop'
+import { cinemaCropRisk, cropPosition } from '@/utils/cinemaCrop'
 import { finalExportSize } from '@/utils/exportSize'
 import { isDigitalHumanSpeechProject, needsExternalTts } from '@/utils/shot'
 
@@ -147,7 +147,7 @@ export async function generateFinalCut(
         const result = await inspectCinemaCrop(url, clip, shot, ratio, signal)
         const position = cropPosition(clip.cinemaCropY, result.position)
         const risk = cinemaCropRisk(result, position)
-        if (preserveCinemaFrame(shot, risk) && (clip.cinemaCropY === undefined || risk)) preserveFrameIds.add(clip.id)
+        if (risk) preserveFrameIds.add(clip.id)
         if (risk) cropWarnings.push(`${index + 1}. ${shot?.title || clip.label || ''}`.trim())
         adjusted.push({ ...clip, cinemaCropY: position })
       } finally {

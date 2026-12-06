@@ -196,7 +196,9 @@ test('저장된 LAN 작업 ID로 결과만 받아 프로젝트 MP4 경로에 기
         if (operation.kind === 'status') {
           if (calls.length === 1) return { kind: 'offline' }
           if (calls.length === 2) return { kind: 'http', status: 503 }
-          const path = calls.length === 3 ? signedPath : signedPath.replace('exp=123', 'exp=456')
+          if (calls.length === 3) return { kind: 'processing', percent: 30, remainingSeconds: 45 }
+          if (calls.length === 4) return { kind: 'processing', percent: 50, remainingSeconds: 90 }
+          const path = calls.length === 5 ? signedPath : signedPath.replace('exp=123', 'exp=456')
           return { kind: 'completed', path }
         }
         if (operation.path === signedPath) return { kind: 'http', status: 403 }
@@ -223,11 +225,12 @@ test('저장된 LAN 작업 ID로 결과만 받아 프로젝트 MP4 경로에 기
     workflowId: 'ltx-2.3-fast', baseUrl: 'studio.local:41955'
   })
   useSettingsStore().patchVideo({ ltxHostOverride: 'localhost:41955' })
+  const messages = []
   const pending = generateVideo({
     prompt: '', duration: 5, width: 1280, height: 720,
     videoProfileId: profileId, resumeTaskId: 'ltx-desktop:job-1'
-  })
-  for (const delay of [3000, 6000, 12000, 24000]) {
+  }, message => messages.push(message))
+  for (const delay of [3000, 6000, 12000, 3000, 3000, 6000]) {
     context.mock.timers.tick(delay - 1)
     await setImmediate()
     const count = calls.length
@@ -238,10 +241,14 @@ test('저장된 LAN 작업 ID로 결과만 받아 프로젝트 MP4 경로에 기
   const result = await pending
   assert.deepEqual(calls, [
     { kind: 'status', id: 'job-1' }, { kind: 'status', id: 'job-1' },
+    { kind: 'status', id: 'job-1' }, { kind: 'status', id: 'job-1' },
     { kind: 'status', id: 'job-1' }, { kind: 'download', path: signedPath },
     { kind: 'status', id: 'job-1' }, { kind: 'download', path: signedPath.replace('exp=123', 'exp=456') }
   ])
   assert.deepEqual(removed, ['/tmp/fixture.mp4'])
+  assert.match(messages.find(message => message.includes('30%')), /45/)
+  assert.doesNotMatch(messages.find(message => message.includes('50%')), /90/)
+  assert.equal(result.generationRequestId, 'ltx-desktop:job-1')
   assert.equal(result.mimeType, 'video/mp4')
   setActiveProjectDir('/project')
   await saveAsset({

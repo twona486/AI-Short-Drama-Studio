@@ -138,7 +138,17 @@ export async function requestElevenLabs(
         if (!audio.length || !response.headers.get("content-type")?.startsWith("audio/")) {
           throw new RequestError({ kind: "invalidResponse" })
         }
-        return { kind: "music", audio, credits: reportedCredits(response), creditsBefore, creditsAfter: await balance() }
+        const reported = reportedCredits(response)
+        let creditsAfter = await balance()
+        for (const delay of [1000, 3000, 6000]) {
+          if (reported !== undefined || creditsBefore === undefined || creditsAfter !== creditsBefore || requestSignal.aborted) break
+          await new Promise(resolve => setTimeout(resolve, delay))
+          creditsAfter = await balance()
+        }
+        const difference = creditsBefore !== undefined && creditsAfter !== undefined && creditsBefore > creditsAfter
+          ? creditsBefore - creditsAfter : undefined
+        return { kind: "music", audio, credits: reported ?? difference, creditsBefore, creditsAfter,
+          ...(reported === undefined && difference !== undefined ? { creditsSource: "balance" as const } : {}) }
       }
       case 'speech': {
         const { model, voice, text, previousText, nextText } = operation

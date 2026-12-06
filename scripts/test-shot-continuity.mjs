@@ -298,9 +298,9 @@ test("미등장 소품은 시작과 영상에서 배제하고 의상이 있어�
   assert.match(start, /fixed outfit: red hakama/)
   assert.match(start, /fixed appearance: a large white fox tail/i)
   assert.doesNotMatch(start, /festival mask/)
-  assert.match(start, /These props have not yet appeared: cucumber skewer/)
-  assert.match(ltxShotPrompt(shot), /keep them out for the whole shot/i)
-  assert.match(ltxLipSyncPrompt('Fox Girl', false, shot), /first appearance in this shot: cucumber skewer/)
+  assert.doesNotMatch(start, /cucumber skewer/i)
+  assert.doesNotMatch(ltxShotPrompt(shot), /cucumber skewer/i)
+  assert.doesNotMatch(ltxLipSyncPrompt('Fox Girl', false, shot), /cucumber skewer/i)
 })
 
 
