@@ -312,3 +312,15 @@ test("LTX 끝 프레임 편집은 원래 위치의 이동 소품을 제거하도
   assert.match(prompt, /erase it from its opening location first.*ending location exactly once/)
   assert.doesNotMatch(prompt, /opening ownership/)
 })
+
+test('same-scene openings can reference the reviewed prior ending for ownership and orientation', () => {
+  const previous = { id: 'first', index: 0, sceneId: 'bridge', firstFrameAssetId: 'a',
+    lastFrameAssetId: 'b', ltxFrameReview: { first: 'a', last: 'b' } }
+  const shot = { id: 'next', index: 1, sceneId: 'bridge', subjectIds: [] }
+  const project = { shots: [previous, shot], subjects: [], scenes: [], props: [] }
+  assert.ok(collectOpeningFrameRefs(shot, project).ids.includes('b'))
+  assert.ok(!collectOpeningFrameRefs({ ...shot, sceneId: 'forest' }, project).ids.includes('b'))
+  assert.ok(!collectOpeningFrameRefs({ ...shot, omittedRefAssetIds: ['b'] }, project).ids.includes('b'))
+  previous.lastFrameAssetId = 'unreviewed'
+  assert.ok(!collectOpeningFrameRefs(shot, project).ids.includes('unreviewed'))
+})

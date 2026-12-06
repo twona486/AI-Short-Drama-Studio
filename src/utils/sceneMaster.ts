@@ -1,6 +1,6 @@
 import type { ID, Project, Scene, Shot } from "@/types"
 import { baseAppearance } from './baseAppearance'
-import { openingFrameCast, resolveOpeningRoles } from './consistency'
+import { openingFrameCast, previousSceneShot, resolveOpeningRoles } from './consistency'
 
 export function activeSceneMasterId(scene?: Scene) {
   return scene?.useMasterFrame === true ? scene.masterFrameAssetId : undefined
@@ -49,9 +49,8 @@ export function notIntroducedProps(shot?: Shot) {
 }
 
 export function precedingShotState(shot: Shot, project: Project) {
-  const previous = project.shots?.filter(item => item.index < shot.index)
-    .sort((a, b) => b.index - a.index)[0]
-  if (!shot.sceneId || !previous || previous.sceneId !== shot.sceneId) return ''
+  const previous = previousSceneShot(shot, project)
+  if (!previous) return ''
   const ending = previous.largeMotionEndState || previous.continuity?.split(/→|->/).at(-1)
   if (!ending && !previous.propState) return ''
   return [ending && `At the preceding cut: ${ending.trim()}`,

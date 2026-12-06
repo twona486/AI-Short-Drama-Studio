@@ -3,7 +3,7 @@ import type { ID, Project, Scene, Shot, StoryProp, Subject } from '@/types'
 import { sceneForShotPlace, shotMentionsScene } from '@/utils/shotPlace'
 import { lookFromScript, mediumLockText } from '@/utils/visualStyle'
 import { videoRequiresStoryboard } from '@/utils/storyboardGate'
-import { shotVideoNode, shotUsesFrames, stillModeForShot } from '@/utils/videoStill'
+import { reviewedLtxMotionFrames, shotVideoNode, shotUsesFrames, stillModeForShot } from '@/utils/videoStill'
 
 export interface ShotRefBundle {
   ids: ID[]
@@ -297,6 +297,19 @@ export function missingOpeningIdentityRefs(shot: Shot, project: Project, referen
   return [...new Set(missing)]
 }
 
+export function previousSceneShot(shot: Shot, project: Project) {
+  if (!shot.sceneId) return
+  const prev = project.shots?.filter(item => item.index < shot.index).sort((a, b) => b.index - a.index)[0]
+  return prev?.sceneId === shot.sceneId ? prev : undefined
+}
+
+function reviewedPreviousEnding(shot: Shot, project: Project) {
+  const prev = previousSceneShot(shot, project)
+  return prev && reviewedLtxMotionFrames(prev) ? prev.lastFrameAssetId : undefined
+}
+
+const PREVIOUS_ENDING_REFERENCE = 'Previous shot ending: preserve who owns and wears each object and the direction each person faces. Use the current shot for framing, camera angle and any explicitly changed state.'
+
 export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBundle {
   const scene = sceneAssetForShot(shot, project)
   const base = collectShotKeyframeRefIds(shot, project)
@@ -312,6 +325,8 @@ export function collectOpeningFrameRefs(shot: Shot, project: Project): ShotRefBu
     if (id && !omitted.has(id) && !entries.has(id)) entries.set(id, `identity reference for "${person.name}"`)
   }
   const characterCount = entries.size - Number(Boolean(plateId))
+  const ending = reviewedPreviousEnding(shot, project)
+  if (ending && !omitted.has(ending) && !entries.has(ending)) entries.set(ending, PREVIOUS_ENDING_REFERENCE)
   base.ids.forEach((id, index) => {
     if (shot.openingProps && (shotRefOwner(id, shot, project).kind === 'prop' ||
       project.props?.some(prop => prop.designSheetAssetId === id))) return
@@ -625,7 +640,9 @@ export function shotRefRoster(
 ): string {
   const usable = (ids ?? []).filter(Boolean)
   if (!usable.length && !tail) return ''
+  const ending = reviewedPreviousEnding(shot, project)
   const lines = usable.map((id, i) => {
+    if (id === ending) return `Image ${i + 1}: ${PREVIOUS_ENDING_REFERENCE}`
     const owner = shotRefOwner(id, shot, project)
     return `Image ${i + 1}: ${REF_OWNER_JOB[owner.kind](owner.name)}`
   })
