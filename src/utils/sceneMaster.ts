@@ -58,7 +58,7 @@ export function wholeShotDirection(shot: Shot) {
 export function precedingShotState(shot: Shot, project: Project) {
   const previous = project.shots?.filter(item => item.index < shot.index)
     .sort((a, b) => b.index - a.index)[0]
-  if (!previous || previous.sceneId !== shot.sceneId) return ''
+  if (!shot.sceneId || !previous || previous.sceneId !== shot.sceneId) return ''
   const ending = previous.largeMotionEndState || previous.continuity?.split(/→|->/).at(-1)
   if (!ending && !previous.propState) return ''
   return [ending && `At the preceding cut: ${ending.trim()}`,

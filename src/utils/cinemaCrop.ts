@@ -29,12 +29,16 @@ export function cinemaCrop(sourceRatio: number, shot?: CinemaCropShot, faces: Fa
   const fallback = closeUp ? 0 : 0.5
   if (!faces.length) return { position: fallback, risk: preserveCinemaFrame(shot), adjustable: true }
 
+  const fullBody = /wide|full[ -]?body|long shot|와이드|전신|원경|全景|远景/i.test(shotSize)
+  if (fullBody && !faces.some(([, , kind]) => kind === "body")) {
+    return { position: fallback, risk: true, adjustable: true }
+  }
+
   // 얼굴 상자 위로 머리카락과 가면 높이, 아래로 턱 여백을 확보한다.
   const maskFocus = /\bmask\b|가면|面具|仮面/i.test(shot?.propFocus ?? '')
   const topMargin = maskFocus ? 0.075 : 0.025
   const hairHeight = closeUp ? 0.48 : 0.38
   const top = Math.min(...faces.map(([a, b, kind]) => kind === "body" ? Math.max(0, a - 0.01) : Math.max(0, a - (b - a) * hairHeight - topMargin)))
-  const fullBody = /wide|full[ -]?body|long shot|와이드|전신|원경/i.test(shotSize)
   // In a medium or close shot a torso already cut by the source has no visible feet to protect.
   const bottom = Math.max(...faces.map(([a, b, kind]) =>
     kind === "body" && !fullBody && b >= 0.97 ? a : Math.min(1, b + (kind === "body" ? 0.01 : 0.025))))

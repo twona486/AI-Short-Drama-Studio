@@ -226,6 +226,7 @@ test('crop protects visible shoes and can trim an already-cropped torso', async 
   const bounds = [[0.08, 0.34], [0.04, 1, 'body']]
   assert.equal(cinemaCrop(16 / 9, { shotSize: 'medium' }, bounds).risk, false)
   assert.equal(cinemaCrop(16 / 9, { shotSize: 'wide' }, bounds).risk, true)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'wide' }, [[0.2, 0.3]]).risk, true)
 })
 
 test('TXT metadata does not become cast and previous shot endings follow scene boundaries', async () => {
