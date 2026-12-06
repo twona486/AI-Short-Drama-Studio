@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { dialogueLanguage } from '../src/utils/dialogueLanguage'
 import {
   ELEVENLABS_MODELS, ELEVENLABS_MUSIC_MODEL, MUSIC_MIN_SECONDS, MUSIC_MAX_SECONDS, MUSIC_PROMPT_LIMIT, type ElevenLabsSpeechRequest,
@@ -140,9 +141,10 @@ export async function requestElevenLabs(
         }
         const reported = reportedCredits(response)
         let creditsAfter = await balance()
-        for (const delay of [1000, 3000, 6000]) {
-          if (reported !== undefined || creditsBefore === undefined || creditsAfter !== creditsBefore || requestSignal.aborted) break
-          await new Promise(resolve => setTimeout(resolve, delay))
+        // Subscription usage can lag the audio response by tens of seconds.
+        for (const waitMs of [1000, 3000, 6000, 10_000, 20_000, 20_000]) {
+          if (reported !== undefined || creditsBefore === undefined || (creditsAfter !== undefined && creditsAfter !== creditsBefore) || requestSignal.aborted) break
+          try { await delay(waitMs, undefined, { signal: requestSignal }) } catch { break }
           creditsAfter = await balance()
         }
         const difference = creditsBefore !== undefined && creditsAfter !== undefined && creditsBefore > creditsAfter
