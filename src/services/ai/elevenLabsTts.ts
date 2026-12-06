@@ -105,6 +105,7 @@ export interface ElevenLabsRequest {
 
 export interface ElevenLabsUsage {
   credits?: number
+  creditsSource?: 'balance'
   creditsBefore?: number
   creditsAfter?: number
 }

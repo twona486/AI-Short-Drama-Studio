@@ -646,6 +646,7 @@ const FIELD_LABEL_WORDS = [
 export function isFieldLabelName(name: string): boolean {
   const n = name.replace(/\s+/g, '').toLowerCase()
   if (!n) return true
+  if (/^(제목|시대·?톤|시대|음악|title|era|tone|music)$/i.test(n)) return true
   return FIELD_LABEL_WORDS.some((w) => n.includes(w))
 }
 

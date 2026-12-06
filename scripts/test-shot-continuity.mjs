@@ -298,9 +298,9 @@ test("미등장 소품은 시작과 영상에서 배제하고 의상이 있어�
   assert.match(start, /fixed outfit: red hakama/)
   assert.match(start, /fixed appearance: a large white fox tail/i)
   assert.doesNotMatch(start, /festival mask/)
-  assert.match(start, /These props have not yet appeared: cucumber skewer/)
-  assert.match(ltxShotPrompt(shot), /keep them out for the whole shot/i)
-  assert.match(ltxLipSyncPrompt('Fox Girl', false, shot), /first appearance in this shot: cucumber skewer/)
+  assert.doesNotMatch(start, /cucumber skewer/i)
+  assert.doesNotMatch(ltxShotPrompt(shot), /cucumber skewer/i)
+  assert.doesNotMatch(ltxLipSyncPrompt('Fox Girl', false, shot), /cucumber skewer/i)
 })
 
 
@@ -311,4 +311,16 @@ test("LTX 끝 프레임 편집은 원래 위치의 이동 소품을 제거하도
   assert.match(prompt, /screen left is bare-faced.*girl at screen right holds the only mask/)
   assert.match(prompt, /erase it from its opening location first.*ending location exactly once/)
   assert.doesNotMatch(prompt, /opening ownership/)
+})
+
+test('same-scene openings can reference the reviewed prior ending for ownership and orientation', () => {
+  const previous = { id: 'first', index: 0, sceneId: 'bridge', firstFrameAssetId: 'a',
+    lastFrameAssetId: 'b', ltxFrameReview: { first: 'a', last: 'b' } }
+  const shot = { id: 'next', index: 1, sceneId: 'bridge', subjectIds: [] }
+  const project = { shots: [previous, shot], subjects: [], scenes: [], props: [] }
+  assert.ok(collectOpeningFrameRefs(shot, project).ids.includes('b'))
+  assert.ok(!collectOpeningFrameRefs({ ...shot, sceneId: 'forest' }, project).ids.includes('b'))
+  assert.ok(!collectOpeningFrameRefs({ ...shot, omittedRefAssetIds: ['b'] }, project).ids.includes('b'))
+  previous.lastFrameAssetId = 'unreviewed'
+  assert.ok(!collectOpeningFrameRefs(shot, project).ids.includes('unreviewed'))
 })

@@ -1475,6 +1475,7 @@ async function realLtxDesktopVideo(
     }
 
     const jobId = id
+    let previousEta: number | undefined
     let expiredDownloads = 0
     const transient = (reply: LtxDesktopReply) =>
       reply.kind === 'offline' || (reply.kind === 'http' && isTransientLtxHttp(reply.status))
@@ -1493,7 +1494,9 @@ async function realLtxDesktopVideo(
         if (reply.kind === 'processing') {
           const status = reply.percent === undefined ? translate('ltxDesktop.processing')
             : translate('ltxDesktop.percent', { percent: reply.percent })
-          const eta = reply.remainingSeconds === undefined ? ''
+          const revisedUp = previousEta !== undefined && reply.remainingSeconds !== undefined && reply.remainingSeconds > previousEta
+          if (!revisedUp && reply.remainingSeconds !== undefined) previousEta = reply.remainingSeconds
+          const eta = revisedUp || reply.remainingSeconds === undefined ? ''
             : translate('ltxDesktop.eta', { seconds: reply.remainingSeconds })
           onProgress?.([status, eta].filter(Boolean).join(' · '))
           return { kind: 'waiting' }
@@ -1506,7 +1509,7 @@ async function realLtxDesktopVideo(
           }
           if (download.kind !== 'video') return fail(download)
           const blob = await assertVideoBlob(await consumeProviderFile(download.path, input.signal))
-          return { kind: 'done', value: { blob, mimeType: blob.type, prompt, duration, generation } }
+          return { kind: 'done', value: { blob, mimeType: blob.type, prompt, duration, generation, generationRequestId: `ltx-desktop:${jobId}` } }
         }
         if (reply.kind === 'failed' || (reply.kind === 'http' && reply.status === 404)) {
           await input.onTaskTerminalFailure?.()

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { dialogueLanguage } from '../src/utils/dialogueLanguage'
 import {
   ELEVENLABS_MODELS, ELEVENLABS_MUSIC_MODEL, MUSIC_MIN_SECONDS, MUSIC_MAX_SECONDS, MUSIC_PROMPT_LIMIT, type ElevenLabsSpeechRequest,
@@ -138,7 +139,18 @@ export async function requestElevenLabs(
         if (!audio.length || !response.headers.get("content-type")?.startsWith("audio/")) {
           throw new RequestError({ kind: "invalidResponse" })
         }
-        return { kind: "music", audio, credits: reportedCredits(response), creditsBefore, creditsAfter: await balance() }
+        const reported = reportedCredits(response)
+        let creditsAfter = await balance()
+        // Subscription usage can lag the audio response by tens of seconds.
+        for (const waitMs of [1000, 3000, 6000, 10_000, 20_000, 20_000]) {
+          if (reported !== undefined || creditsBefore === undefined || (creditsAfter !== undefined && creditsAfter !== creditsBefore) || requestSignal.aborted) break
+          try { await delay(waitMs, undefined, { signal: requestSignal }) } catch { break }
+          creditsAfter = await balance()
+        }
+        const difference = creditsBefore !== undefined && creditsAfter !== undefined && creditsBefore > creditsAfter
+          ? creditsBefore - creditsAfter : undefined
+        return { kind: "music", audio, credits: reported ?? difference, creditsBefore, creditsAfter,
+          ...(reported === undefined && difference !== undefined ? { creditsSource: "balance" as const } : {}) }
       }
       case 'speech': {
         const { model, voice, text, previousText, nextText } = operation

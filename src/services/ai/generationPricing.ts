@@ -4,6 +4,7 @@ export interface GenerationEstimate {
   usd: number | null
   /** Provider-reported usage, separate from a currency estimate. Missing never means zero. */
   credits?: number
+  creditsSource?: 'balance'
   creditsBefore?: number
   creditsAfter?: number
   usageBasis?: 'tokens' | 'output-estimate'
@@ -16,17 +17,32 @@ type OpenAiUsage = {
   input_tokens_details?: { text_tokens?: number; image_tokens?: number; cached_tokens?: number }
 }
 
-// Standard rates verified 2026-12-04: https://developers.openai.com/api/docs/pricing
+// Standard USD per million tokens (input, output, cached input).
+// Verified 2026-12-06: https://developers.openai.com/api/docs/pricing
+const TEXT_RATES: Record<string, [number, number, number]> = {
+  'gpt-5.4-mini': [0.75, 4.5, 0.075],
+  'gpt-5.4': [2.5, 15, 0.25],
+  'gpt-6-luna': [0.1, 0.5, 0.01],
+  'gpt-6.1-terra': [1, 5, 0.05],
+  'gpt-6-astra': [10, 50, 1],
+  'gpt-6.1-sol': [2, 10, 0.1],
+  'gpt-6.2-sol': [2, 10, 0.1],
+  'gpt-6.2-astra': [8, 40, 0.4]
+}
+
 export function priceOpenAiText(model: string, usage?: OpenAiUsage): GenerationEstimate {
-  const rate = ({ 'gpt-5.4-mini': [0.75, 4.5, 0.075], 'gpt-6-luna': [0.1, 0.5, 0.01],
-    'gpt-6.1-terra': [1, 5, 0.05] } as Record<string, number[]>)[model.replace(/-\d{4}-\d{2}-\d{2}$/, '')]
+  const baseModel = model.replace(/-\d{4}-\d{2}-\d{2}$/, '')
+  const rate = TEXT_RATES[baseModel]
   const input = usage?.prompt_tokens
   const output = usage?.completion_tokens
   const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0
   const written = usage?.prompt_tokens_details?.cache_write_tokens ?? 0
   const known = rate && [input, output, cached, written].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0) && cached + written <= input!
-  return { service: 'OpenAI · 글', model, usageBasis: 'tokens', usd: known
-    ? ((input! - cached - written) * rate[0] + cached * rate[2] + written * rate[0] * 1.25 + output! * rate[1]) / 1_000_000 : null }
+  if (!known) return { service: 'OpenAI · 글', model, usageBasis: 'tokens', usd: null }
+  const longContext = input! > 272_000 && baseModel !== 'gpt-5.4-mini'
+  const inputCost = (input! - cached - written) * rate[0] + cached * rate[2] + written * rate[0] * 1.25
+  const usd = (inputCost * (longContext ? 2 : 1) + output! * rate[1] * (longContext ? 1.5 : 1)) / 1_000_000
+  return { service: 'OpenAI · 글', model, usageBasis: 'tokens', usd }
 }
 
 export function priceOpenAiImageUsage(model: string, usage?: OpenAiUsage): GenerationEstimate {

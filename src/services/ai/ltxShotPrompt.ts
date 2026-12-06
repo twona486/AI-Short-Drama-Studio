@@ -104,7 +104,7 @@ function ltxMotion(shot: Shot | undefined, duration: number, spoken: string[]) {
 
 function futurePropDirection(shot?: Shot) {
   const props = notIntroducedProps(shot)
-  return props.length ? `Keep these props absent until an explicit first appearance in this shot: ${props.join(', ')}. If no first appearance is specified in the action, keep them out for the whole shot.` : ''
+  return props.length ? 'Keep the opening hand contents unchanged until an explicit pickup or handoff in the action.' : ''
 }
 
 const FRAME_CONTINUITY = "Keep the same faces, hair, clothing, lighting and background as in the opening frame. Keep each person and prop unique. Do not add anyone or anything absent from the opening frame."

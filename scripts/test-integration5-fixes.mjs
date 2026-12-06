@@ -212,3 +212,39 @@ test('cast names stay canonical across translation and names-only English prompt
   assert.equal(await translateMediaPrompt('나기 holds the fox mask.', undefined, true, ['나기']), '나기 holds the fox mask.')
   assert.equal(calls.mock.callCount(), 1)
 })
+
+test('Astra extracts one batch at a time and prices standard tokens including cache hits', () => {
+  const model = 'gpt-6.2-astra-2026-12-01'
+  assert.equal(openAiChatPolicy(model).batchConcurrency, 1)
+  assert.ok(openAiChatPolicy(model).timeoutMs > 120_000)
+  assert.equal(priceOpenAiText(model, {prompt_tokens: 1000, completion_tokens: 100,
+    prompt_tokens_details: {cached_tokens: 500}}).usd, 0.0082)
+})
+
+test('crop protects visible shoes and can trim an already-cropped torso', async () => {
+  const { cinemaCrop } = await vite.ssrLoadModule('/src/utils/cinemaCrop.ts')
+  const bounds = [[0.08, 0.34], [0.04, 1, 'body']]
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'medium' }, bounds).risk, false)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'wide' }, bounds).risk, true)
+  assert.equal(cinemaCrop(16 / 9, { shotSize: 'wide' }, [[0.2, 0.3]]).risk, true)
+})
+
+test('TXT metadata does not become cast and previous shot endings follow scene boundaries', async () => {
+  const { extractSubjectsFromPlay } = await vite.ssrLoadModule('/src/utils/scriptMarkdown.ts')
+  const { precedingShotState } = await vite.ssrLoadModule('/src/utils/sceneMaster.ts')
+  assert.deepEqual(extractSubjectsFromPlay('제목: 약속\n시대·톤: 저녁\n하루: 안녕.\n음악: 피아노').map(x => x.name), ['하루'])
+  const prev = { index: 3, sceneId: 'bridge', largeMotionEndState: 'Haru wears the bracelet' }
+  assert.match(precedingShotState({index: 4, sceneId: 'bridge'}, {shots: [prev]}), /Haru wears/)
+  assert.equal(precedingShotState({index: 4, sceneId: 'garden'}, {shots: [prev]}), '')
+})
+
+test('shot extraction retains saved cast IDs after metadata rows have been removed', async () => {
+  const { normalizeStoryboard } = await vite.ssrLoadModule('/src/services/ai/storyboard.ts')
+  const existingSubjects = [{id: 'sub_3', name: 'Haru'}, {id: 'sub_4', name: 'Nagi'}]
+  const result = normalizeStoryboard({subjects: existingSubjects, shots: [{
+    title: 'Bridge', subjectNames: ['Haru', 'Nagi'], openingProps: [
+      {name: 'bracelet', owner: 'Haru', placement: 'right wrist', visible: true}
+    ]
+  }]}, {existingSubjects, cutProfile: {strategy: 'coverage', min: 2, max: 10, durations: [4]}})
+  assert.equal(result.shots[0].openingProps[0].ownerId, 'sub_3')
+})

@@ -148,7 +148,7 @@ const shotsWithoutStill = computed(() =>
     ? []
     : shots.value.filter(
         (s) =>
-          project.current &&
+          !s.videoAssetId && !usesLtxShotVideo(s) && project.current &&
           normalizeH3GenMode(s.h3GenMode) !== 'fl2va' &&
           shotMissingStill(s, project.current)
       )
@@ -495,12 +495,12 @@ async function next() {
           >{{ $t('videos.withoutFirstFrame') }}</Tag>
           <Tag v-else-if="shotH3Mode(shot) === 'fl2va' && !shot.lastFrameAssetId" type="error" size="sm">{{ $t('videos.missingLastFrame') }}</Tag>
           <Tag
-            v-else-if="shotH3Mode(shot) !== 'fl2va' && project.current && stillModeForShot(shot, project.current) === 'storyboard' && !shot.boardAssetId"
+            v-else-if="!usesLtxShotVideo(shot) && shotH3Mode(shot) !== 'fl2va' && project.current && stillModeForShot(shot, project.current) === 'storyboard' && !shot.boardAssetId"
             type="error"
             size="sm"
           >{{ $t('videos.missingBoard') }}</Tag>
           <Tag
-            v-else-if="shotH3Mode(shot) !== 'fl2va' && project.current && stillModeForShot(shot, project.current) === 'keyframe' && !shot.imageAssetId"
+            v-else-if="!usesLtxShotVideo(shot) && shotH3Mode(shot) !== 'fl2va' && project.current && stillModeForShot(shot, project.current) === 'keyframe' && !shot.imageAssetId"
             type="error"
             size="sm"
           >{{ $t('videos.missingKeyframe') }}</Tag>
@@ -509,7 +509,7 @@ async function next() {
 
         <div class="shot-video">
           <video
-            v-if="videoUrls[shot.id]"
+            v-if="videoUrls[shot.id] && !generating?.has(shot.id)"
             :src="videoUrls[shot.id]"
             controls
             muted

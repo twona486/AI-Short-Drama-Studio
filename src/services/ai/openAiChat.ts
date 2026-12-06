@@ -6,6 +6,9 @@ export const OPENAI_CHAT_MODELS = [OPENAI_DEFAULT_CHAT_MODEL, 'gpt-5.4', 'gpt-6-
 
 /** Budgets cover visible output; disable optional reasoning on these extraction models. */
 export function openAiChatPolicy(model: string) {
+  if (/^gpt-6\.2-astra(?:-\d{4}-\d{2}-\d{2})?$/i.test(model)) {
+    return { reasoningEffort: undefined, minOutputTokens: 0, timeoutMs: 300_000, batchConcurrency: 1 }
+  }
   if (/^gpt-6(?:\.1)?-(?:luna|terra)(?:-\d{4}-\d{2}-\d{2})?$/i.test(model)) {
     return { reasoningEffort: 'none', minOutputTokens: 16_384, timeoutMs: 240_000, batchConcurrency: 1 }
   }
