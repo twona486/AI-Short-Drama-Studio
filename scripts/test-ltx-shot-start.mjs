@@ -26,7 +26,7 @@ const { code } = await transform(
       getImageConfig, resolveImageAdapter, collectFrameRefBlobs, ensureOpeningScene, renderShotFrame, ensureNotCancelled,
       requireSingleFrames, translate, aspectToSize, canvasVideoResolutionForShot, shotVideoAudio, generateVideo,
       setActiveProjectDir, nearestVideoDuration, videoDurationCapability, ltxShotSpeechTooFast,
-      precedingShotState, wholeShotDirection, ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
+      precedingShotState, ltxShotPrompt, resolveShotSpeakerVoice, DRAW_THINGS_PROVIDER, openAiLipSyncLines, getTtsConfig,
       subjectsForShot, ltxLipSyncSpeaker, ltxLipSyncPrompt, generateSpeech, joinLipSyncWavs, speechActivityFromWav,
       ltxDesktopAudioMax, ltxDesktopAudioResolution, ltxLipSyncFramePrompt, sceneForShot,
       usesLtxMotionFrames, reviewedLtxMotionFrames } = deps
@@ -138,7 +138,6 @@ function fixture({ firstFrameAssetId, imageAssetId, videoTaskId, imageKey = 'fix
     sceneForShot: () => ({ name: 'station' }),
     ltxShotSpeechTooFast: () => false,
     precedingShotState: () => "",
-    wholeShotDirection: () => "",
     ltxShotPrompt: (shot) => shot.visualPrompt,
     resolveShotSpeakerVoice: () => undefined,
     setActiveProjectDir() {}

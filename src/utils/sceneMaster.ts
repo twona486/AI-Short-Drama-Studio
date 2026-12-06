@@ -48,13 +48,6 @@ export function notIntroducedProps(shot?: Shot) {
   return shot?.openingProps?.filter(prop => prop.notIntroduced).map(prop => prop.name) ?? []
 }
 
-/** Preserve explicit whole-shot directions from the still description in both generation stages. */
-export function wholeShotDirection(shot: Shot) {
-  const instructions = shot.visualPrompt?.split(/\n|(?<=[.!?。！？])\s+/u)
-    .filter(line => /\b(?:throughout (?:this|the) (?:shot|take)|for the entire (?:shot|take)|in every frame)\b|샷 내내|컷 내내|全程|镜头始终/i.test(line))
-  return instructions?.length ? `These directions apply from the first frame through the last, overriding conflicting staging notes: ${instructions.join(' ')}` : ''
-}
-
 export function precedingShotState(shot: Shot, project: Project) {
   const previous = project.shots?.filter(item => item.index < shot.index)
     .sort((a, b) => b.index - a.index)[0]
@@ -110,8 +103,7 @@ export function openingCastDirection(shot: Shot, project: Project, references: I
       `${roleLabel(roles.left.id)} stays on the left and ${roleLabel(roles.right.id)} stays on the right. Follow the specified body orientations and eyelines. Any other named character stays behind that pair. Leave the rest of the background empty.`,
     !grouped && roles?.focus && roles.foreground && `Focus on ${roleLabel(roles.focus.id)} looking at ${roleLabel(roles.foreground.id)}, the near foreground partner. Only ${roleLabel(roles.focus.id)} has a clearly visible face. Keep the foreground partner's face out of view and both gazes off the lens.`,
     futureProps.length && 'Show only the listed opening inventory, even if references include additional objects.',
-    shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`,
-    wholeShotDirection(shot)
+    shot.openingProps && `Opening prop inventory is authoritative: ${props || 'empty hands and no visible story props'}. Ignore props and temporary accessories in identity and scene references. Never add, duplicate or transfer a prop in this opening image.`
   ].filter(Boolean).join('\n')
 }
 
